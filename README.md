@@ -24,9 +24,16 @@ Proposta inicial, a ser refinada pela equipe:
 
 Na semana 5 os agentes passarão a lidar com entradas além de texto, por exemplo:
 
-- 📄 Currículos em PDF ou imagem.
+- 📄 Currículos em PDF ou imagem: **feito**, no serviço `leitor` (imagem própria, sem internet e sem banco). PDF com texto pelo PyMuPDF; PDF escaneado e foto pelo Tesseract 5 em português, depois de achar a folha, endireitar e tirar a sombra. Modalidades, limitações e casos de falha em [docs/leitor-de-curriculo.md](docs/leitor-de-curriculo.md); teste comparativo em [avaliacao/leitor](avaliacao/leitor/README.md).
 - 🎙️ Áudio nas simulações de negociação.
 - 📊 Gráficos e tabelas na apresentação dos dados salariais.
+
+```bash
+# leitor (precisa de tesseract-ocr e tesseract-ocr-por instalados)
+ARTEMIS_LEITOR_TOKEN=<16+ caracteres> uv run uvicorn src.leitor.adapters.api:app --port 8002 --no-access-log
+uv run python avaliacao/leitor/demo.py <arquivo.pdf|.jpg|.png>   # sem servidor: chama a API em memória
+docker build -f leitor.Dockerfile -t artemis-leitor .              # imagem isolada
+```
 
 ## 🔌 Integrações
 
