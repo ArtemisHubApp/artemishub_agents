@@ -131,3 +131,10 @@ def test_orquestrador_guarda_o_nome_da_ocupacao_encontrada():
     estado, *_ = _rodar(PERGUNTA_DEMO)
     assert estado["parametros"].ocupacao == "Analista de desenvolvimento de sistemas"
     assert "Analista de desenvolvimento de sistemas" in estado["passos"][0]
+
+
+def test_pagar_menos_na_mesma_funcao_consulta_o_rag_e_nao_a_rais():
+    pergunta = "Posso ganhar menos que um colega homem na mesma função?"
+    estado, buscador, consulta, _ = _rodar(pergunta)
+    assert buscador.chamadas == [(pergunta, 5)] and consulta.consultas == []
+    assert estado["parametros"].cbo_familia is None

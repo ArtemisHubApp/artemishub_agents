@@ -28,6 +28,15 @@ _DIREITOS = re.compile(
     r"|equipara|clt|14\.?611|denunci|licen[cç]a|maternidade|paternidade|gestante|gr[aá]vida|ass[eé]dio|f[eé]rias"
     r"|jornada|hora\s+extra|demiss|demitid|rescis|fgts)"
 )
+# Ganhar ou pagar diferente pela mesma função é tema de direitos (Lei 14.611/2023), mesmo usando "ganhar".
+# "pelo menos" e "mais ou menos" não comparam nada.
+_PAGAMENTO = re.compile(r"\b(ganh|receb|pag|remunera|sal[aá]rio)")
+_MENOS = r"(?<!pelo )(?<!ou )\b(menos|menor(es)?)\b"
+_COMPARADO = re.compile(r"\bmesm[ao]s?\s+(fun[cç][aã]o|cargo|trabalho|atividade|servi[cç]o)|\bcolegas?\b")
+_MAIS_OU_MENOS = re.compile(rf"{_MENOS}|\bmais\b(?!\s+ou\s+menos)")
+_PERMISSAO = re.compile(r"\b(posso|pode|podem|poderia|legal|permitido|crime)\b")
+# Nessas perguntas, só um pedido explícito de valor traz também os números da RAIS.
+_PEDIDO_DE_VALOR = re.compile(r"quanto\s+(se\s+)?(ganha|recebe|paga)|mediana|faixa\s+salarial|r\$")
 # Valor em reais: com R$, ou número perto de ganho/salário (evita "Lei 14.611" e anos). Aceita "7 mil".
 _NUMERO = r"(\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d{1,2}))?(\s*mil\b)?"
 _VALOR_RS = re.compile(rf"r\$\s*{_NUMERO}")
@@ -58,8 +67,19 @@ def _sem_acento(texto: str) -> str:
     return unicodedata.normalize("NFKD", texto).encode("ascii", "ignore").decode().lower()
 
 
+def _compara_pagamento(texto: str) -> bool:
+    """Alguém ganha menos (ou outro ganha mais) pela mesma função, ou se isso é permitido."""
+    if not _PAGAMENTO.search(texto):
+        return False
+    if _COMPARADO.search(texto) and _MAIS_OU_MENOS.search(texto):
+        return True
+    return bool(_PERMISSAO.search(texto) and re.search(_MENOS, texto))
+
+
 def interpretar(pergunta: str) -> Intencao:
     texto = pergunta.lower()
+    if _compara_pagamento(texto):
+        return Intencao(salario=bool(_PEDIDO_DE_VALOR.search(texto)), direitos=True)
     return Intencao(salario=bool(_SALARIO.search(texto)), direitos=bool(_DIREITOS.search(texto)))
 
 
