@@ -77,3 +77,20 @@ def test_email_com_arroba_mal_lido_pelo_ocr_ainda_e_marcado(lido):
 
 def test_sigla_e_fim_de_frase_nao_viram_email():
     assert "email" not in _por_categoria("Certificação AWS. Curso na USP com bolsa.\nTrabalho com dados e com Python.")
+
+
+@pytest.mark.parametrize("linha", ["Experiência em ASP.NET", "Habilidades: C#, ASP.NET, SQL", "Node, Vue e VB.NET"])
+def test_tecnologia_terminada_em_net_nao_e_email(linha):
+    assert "email" not in _por_categoria(f"Resumo\n{linha}")
+
+
+def test_telefone_na_mesma_linha_do_email_mal_lido_continua_telefone():
+    achados = _por_categoria("Contato\n(61) 99812-3047 joaoGexemplo.com.br")
+    assert achados["email"] == ["joaoGexemplo.com.br"]
+    assert achados["telefone"] == ["(61) 99812-3047"]
+
+
+def test_cpf_antes_do_email_mal_lido_continua_cpf():
+    achados = _por_categoria("CPF 529.982.247-25 anaGexemplo.com")
+    assert achados["cpf"] == ["529.982.247-25"]
+    assert achados["email"] == ["anaGexemplo.com"]

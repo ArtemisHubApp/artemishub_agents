@@ -35,3 +35,15 @@ def test_preparar_devolve_cinza_e_amplia_foto_pequena():
     foto, _ = _foto_sintetica()
     saida = preparar(Image.fromarray(foto).convert("RGB"), foto=True)
     assert saida.mode == "L" and saida.height >= 2000
+
+
+def test_quadro_dentro_de_pagina_sem_borda_de_papel_nao_e_recortado():
+    pagina = np.full((1750, 1240), 255, np.uint8)
+    cv2.rectangle(pagina, (60, 600), (1180, 1400), 0, 4)
+    assert achar_folha(pagina) is None
+
+
+def test_barra_colorida_interna_nao_e_recortada():
+    pagina = np.full((1750, 1240), 255, np.uint8)
+    cv2.rectangle(pagina, (40, 40), (520, 1700), 70, -1)
+    assert achar_folha(pagina) is None

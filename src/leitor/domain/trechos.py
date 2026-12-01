@@ -19,8 +19,11 @@ _EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 # Em foto, o OCR troca o "@" por uma ou duas letras ("pradoGexemplo", "teles(Dexemplo"), por espaço ou some com
 # ele, e às vezes lê ".com.br" como "com br". Então também conta como e-mail qualquer trecho de até 3 palavras
 # que termina em domínio. Isso marca sites também (github.com): para a conferência, marcar a mais é o lado seguro.
+# Cada pedaço precisa ter uma letra (ou o símbolo que o "@" virou), para não engolir telefone e CPF da mesma linha.
+_PEDACO = r"(?=[\w.+()©®@-]*?(?:[^\W\d_]|[©®@]))"
+_TECNOLOGIA = re.compile(r"\.NET$")  # ASP.NET, VB.NET: competência, não e-mail
 _EMAIL_OCR = re.compile(
-    r"(?<![\w.@()-])[\w.+()©®@-]{2,}(?: [\w.+()©®@-]+){0,2}?"
+    r"(?<![\w.@()-])" + _PEDACO + r"[\w.+()©®@-]{2,}(?: " + _PEDACO + r"[\w.+()©®@-]+){0,2}?"
     # ".com", ".com.br" ou, com o ponto perdido, " com br" (" com" sozinho é a preposição: não conta)
     r"(?:\.(?i:com|org|net|edu|gov)(?:[. ]?(?i:br))?| (?i:com|org|net|edu|gov)[. ](?i:br))(?!\w)"
 )
@@ -80,8 +83,9 @@ def trechos_pessoais(texto: str) -> list[TrechoPessoal]:
         guardar("email", email.group())
     sem_email = _EMAIL.sub(" ", texto)  # dígitos de e-mail não viram telefone
     for email in _EMAIL_OCR.finditer(sem_email):
-        guardar("email", email.group())
-    sem_email = _EMAIL_OCR.sub(" ", sem_email)
+        if not _TECNOLOGIA.search(email.group()):
+            guardar("email", email.group())
+    sem_email = _EMAIL_OCR.sub(lambda m: m.group() if _TECNOLOGIA.search(m.group()) else " ", sem_email)
     cpfs = [m.group() for m in _CPF.finditer(sem_email) if not m.group().isdigit() or cpf_valido(m.group())]
     for cpf in cpfs:
         guardar("cpf", cpf)

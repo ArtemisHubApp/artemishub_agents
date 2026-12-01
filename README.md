@@ -82,6 +82,8 @@ Para reproduzir as tabelas agregadas de 2025, execute `uv run python -m src.sala
 
 O prompt da Análise mora só no Langfuse (`artemis/analise-resposta`, label `production`), nunca no repo. Por isso o LLM só é usado com as chaves do LLM e do Langfuse; sem elas, a Análise usa um rascunho padrão (sem LLM) e não há rastreio, e a demo roda mesmo assim. Detalhes, fluxo e o que aparece no Langfuse: [docs/multiagentes.md](docs/multiagentes.md).
 
+O teste do leitor de currículo com OCR de verdade precisa do Tesseract com o português (`brew install tesseract tesseract-lang` ou `apt install tesseract-ocr tesseract-ocr-por`); sem ele, o teste é pulado.
+
 ## 🧠 Desenvolvimento orientado a spec (SDD)
 
 As regras de SDD e as skills dos agentes de IA ficam só no [orquestrador](https://github.com/ArtemisHubApp/artemishub_orchestration): o `AGENTS.md` e a skill `artemis-sdd`, que classifica o tamanho e o risco da mudança, mais as skills do [superpowers](https://github.com/obra/superpowers), que conduzem o fluxo (brainstorming → spec → plano → TDD → revisão). Abra o agente na raiz do orquestrador para que ele leia as duas coisas. Specs e planos deste repositório vão para `docs/superpowers/`.

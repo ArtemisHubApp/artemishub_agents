@@ -15,10 +15,12 @@ class ModeloFake:
     def __init__(self, texto: str = "Texto lido pelo modelo falso") -> None:
         self.texto = texto
         self.chamadas: list[tuple[tuple[int, int], bool]] = []
+        self.limites: list[float] = []
         self._trava = threading.Lock()
 
-    def ler_imagem(self, imagem: Image.Image, *, foto: bool) -> str:
+    def ler_imagem(self, imagem: Image.Image, *, foto: bool, limite_s: float) -> str:
         with self._trava:
+            self.limites.append(limite_s)
             self.chamadas.append((imagem.size, foto))
         return self.texto
 
@@ -38,6 +40,19 @@ def pdf_misto() -> bytes:
     Image.new("RGB", (400, 300), "white").save(imagem, format="PNG")
     pagina = doc.new_page()
     pagina.insert_image(pagina.rect, stream=imagem.getvalue())
+    return doc.tobytes()
+
+
+def pdf_pagina_imagem(rodape: str, paginas: int = 1) -> bytes:
+    """Página que é uma imagem inteira (scanner do celular), com um texto por cima (marca d'água ou rodapé)."""
+    png = io.BytesIO()
+    Image.new("RGB", (400, 560), "white").save(png, format="PNG")
+    doc = pymupdf.open()
+    for _ in range(paginas):
+        pagina = doc.new_page()
+        pagina.insert_image(pagina.rect, stream=png.getvalue())
+        if rodape:
+            pagina.insert_text((200, 820), rodape, fontsize=10)
     return doc.tobytes()
 
 

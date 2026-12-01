@@ -18,15 +18,19 @@ flowchart LR
     X --> C[conferência pela usuária] --> M[máscara no backend] --> G[agents]
 ```
 
-**Contrato:** `POST /v1/ler`, corpo = bytes do arquivo, `Content-Type` `application/pdf`, `image/jpeg` ou `image/png`, `Authorization: Bearer <token>`. A resposta é `{texto, origem, modelo, trechos}` (`contratos/leitor.v1.schema.json`). Arquivo ilegível devolve 422.
+**Contrato:** `POST /v1/ler`, corpo = bytes do arquivo, `Content-Type` `application/pdf`, `image/jpeg` ou `image/png`, `Authorization: Bearer <token>`. A resposta é `{texto, origem, modelo, trechos}` (`contratos/leitor.v1.schema.json`). Arquivo ilegível devolve 422. Leitor ocupado devolve 503 com `Retry-After`: o arquivo não tem problema e o pedido pode ser repetido.
+
+**Concorrência:** uma leitura por vez em cada réplica (o PyMuPDF não é seguro com várias threads e o container tem 2 vCPU), com até 4 pedidos esperando por no máximo 20 s. Para atender mais gente ao mesmo tempo, sobem mais réplicas.
+
+**Sem disco:** a imagem vai ao Tesseract pela entrada padrão e o texto volta pela saída; nenhum arquivo temporário é criado.
 
 ## Modalidades suportadas
 
 | Modalidade | Como é lida | Origem na resposta |
 |---|---|---|
 | PDF com texto | PyMuPDF, direto, sem modelo | `pdf_texto` |
-| PDF escaneado (ou misto) | página sem texto vira imagem a 200 dpi e passa pelo modelo; as páginas com texto continuam no PyMuPDF | `pdf_escaneado` |
-| Foto JPEG ou PNG | orientação do EXIF corrigida, folha recortada e endireitada, sombra retirada, Tesseract | `foto` |
+| PDF escaneado (ou misto) | página sem texto, ou coberta por imagem e com menos de 200 caracteres (marca d'água do scanner), vira imagem a 200 dpi e passa pelo modelo; as páginas com texto continuam no PyMuPDF | `pdf_escaneado` |
+| Foto JPEG ou PNG | orientação do EXIF corrigida, folha recortada e endireitada quando é mais clara que o entorno, sombra retirada, Tesseract | `foto` |
 
 ## Limitações conhecidas
 
@@ -36,6 +40,7 @@ flowchart LR
 - **Duas colunas:** o texto sai com as linhas das colunas intercaladas (CER de 21%, contra 2% em uma coluna). As palavras estão lá (cobertura de 92%), mas fora de ordem.
 - **Manuscrito, foto muito escura ou muito borrada:** não foi testado e deve falhar.
 - **Sem leitura de layout:** títulos, tabelas e listas viram texto corrido. A análise não sabe que uma linha é um cargo e a outra é uma empresa.
+- **Folha em mesa clara:** sem contraste entre a folha e o entorno não há recorte nem correção de perspectiva, para não confundir um quadro da própria página com a folha.
 - **Fotos simuladas:** o teste usou fotos geradas a partir do PDF (perspectiva, sombra, desfoque). Fotos reais podem ser piores.
 - **Sem integração com LinkedIn ou Lattes** (P12): fica como evolução.
 

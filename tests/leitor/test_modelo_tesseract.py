@@ -2,6 +2,7 @@
 
 import io
 import shutil
+import tempfile
 
 import pymupdf
 import pytest
@@ -36,6 +37,15 @@ def _pdf_escaneado() -> bytes:
     pagina = escaneado.new_page()
     pagina.insert_image(pagina.rect, stream=png.getvalue())
     return escaneado.tobytes()
+
+
+def test_imagem_vai_pela_entrada_padrao_sem_arquivo(modelo, monkeypatch, tmp_path):
+    def proibido(*args, **kwargs):
+        raise AssertionError("o leitor não pode criar arquivo temporário")
+
+    monkeypatch.setattr(tempfile, "NamedTemporaryFile", proibido)
+    monkeypatch.setattr(tempfile, "mkstemp", proibido)
+    assert ler(_pdf_escaneado(), "pdf", modelo).texto
 
 
 def test_le_pdf_escaneado_em_portugues(modelo):

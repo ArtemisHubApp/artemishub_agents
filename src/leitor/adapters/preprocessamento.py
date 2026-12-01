@@ -12,12 +12,24 @@ from PIL import Image
 
 _LADO_DETECCAO = 1000  # px: a busca da folha roda numa cópia reduzida
 _AREA_MINIMA = 0.25  # a folha precisa ocupar ao menos 25% da foto para ser recortada
+_CONTRASTE_MINIMO = 25  # níveis de cinza: a folha é mais clara que o que está em volta dela
 
 
 def _ordenar_cantos(pontos: np.ndarray) -> np.ndarray:
     soma, diferenca = pontos.sum(axis=1), np.diff(pontos, axis=1).ravel()
     return np.float32([pontos[soma.argmin()], pontos[diferenca.argmin()], pontos[soma.argmax()],
                        pontos[diferenca.argmax()]])  # sup. esq., sup. dir., inf. dir., inf. esq.
+
+
+def _mais_clara_que_o_entorno(cinza: np.ndarray, casco: np.ndarray) -> bool:
+    """Separa a folha sobre a mesa de um quadro, tabela ou barra dentro de uma página já recortada: nesses, o
+    entorno é o próprio papel (tão claro quanto o interior, ou mais), e recortar perderia o resto do currículo."""
+    dentro = np.zeros(cinza.shape, np.uint8)
+    cv2.fillConvexPoly(dentro, casco, 1)
+    fora = cinza[dentro == 0]
+    if fora.size == 0:
+        return False
+    return float(np.median(cinza[dentro == 1])) - float(np.median(fora)) >= _CONTRASTE_MINIMO
 
 
 def achar_folha(cinza: np.ndarray) -> np.ndarray | None:
@@ -32,10 +44,13 @@ def achar_folha(cinza: np.ndarray) -> np.ndarray | None:
     if not contornos:
         return None
     maior = max(contornos, key=lambda c: cv2.contourArea(cv2.convexHull(c)))
-    if cv2.contourArea(cv2.convexHull(maior)) < _AREA_MINIMA * pequena.shape[0] * pequena.shape[1]:
+    casco_inteiro = cv2.convexHull(maior)
+    if cv2.contourArea(casco_inteiro) < _AREA_MINIMA * pequena.shape[0] * pequena.shape[1]:
+        return None
+    if not _mais_clara_que_o_entorno(pequena, casco_inteiro):
         return None
     # cantos = pontos extremos do contorno convexo nas diagonais (x + y e y - x): robusto a sombra na borda
-    casco = cv2.convexHull(maior).reshape(-1, 2).astype(np.float32)
+    casco = casco_inteiro.reshape(-1, 2).astype(np.float32)
     return _ordenar_cantos(casco) / escala
 
 

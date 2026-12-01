@@ -1,10 +1,14 @@
 """Caso de uso `ler`: PDF com texto, escaneado, misto, foto e os arquivos que precisam ser recusados."""
 
-import pytest
+import io
 
+import pytest
+from PIL import Image
+
+from src.leitor.application import ler as caso_de_uso
 from src.leitor.application.ler import ler
-from src.leitor.domain.leitura import MAX_PAGINAS, ArquivoIlegivel
-from tests.leitor.apoio import ModeloFake, imagem, pdf_com_senha, pdf_com_texto, pdf_misto
+from src.leitor.domain.leitura import MAX_PAGINAS, MAX_SEGUNDOS_PAGINA, MAX_SEGUNDOS_TOTAL, ArquivoIlegivel
+from tests.leitor.apoio import ModeloFake, imagem, pdf_com_senha, pdf_com_texto, pdf_misto, pdf_pagina_imagem
 
 TEXTO = "Beatriz Ficticia Sampaio - Analista de Dados com Python, SQL e Power BI na UnB"
 
@@ -66,8 +70,82 @@ def test_imagem_sem_texto_e_ilegivel():
 
 def test_tempo_estourado_no_modelo_vira_ilegivel():
     class Lento(ModeloFake):
-        def ler_imagem(self, imagem, *, foto):
+        def ler_imagem(self, imagem, *, foto, limite_s):
             raise TimeoutError
 
     with pytest.raises(ArquivoIlegivel, match="demorou"):
         ler(imagem(), "jpeg", Lento())
+
+
+def test_pagina_escaneada_com_marca_dagua_passa_pelo_modelo():
+    modelo = ModeloFake("Curriculo completo lido da imagem pelo modelo")
+    leitura = ler(pdf_pagina_imagem("Digitalizado com CamScanner"), "pdf", modelo)
+    assert leitura.origem == "pdf_escaneado"
+    assert leitura.texto == "Curriculo completo lido da imagem pelo modelo"
+
+
+def test_se_o_modelo_le_menos_que_a_camada_de_texto_fica_a_camada():
+    leitura = ler(pdf_pagina_imagem("Digitalizado com CamScanner"), "pdf", ModeloFake(""))
+    assert leitura.texto == "Digitalizado com CamScanner"
+    assert leitura.origem == "pdf_texto"
+
+
+@pytest.mark.parametrize("formato", ["TIFF", "GIF"])
+def test_formato_que_nao_e_jpeg_nem_png_e_recusado(formato):
+    with pytest.raises(ArquivoIlegivel):
+        ler(imagem(formato=formato), "jpeg", ModeloFake())
+
+
+def test_fundo_transparente_vira_branco():
+    class Ve(ModeloFake):
+        def ler_imagem(self, imagem, *, foto, limite_s):
+            self.pixel = imagem.getpixel((0, 0))
+            return self.texto
+
+    png = io.BytesIO()
+    Image.new("RGBA", (60, 40), (0, 0, 0, 0)).save(png, format="PNG")
+    modelo = Ve()
+    ler(png.getvalue(), "png", modelo)
+    assert modelo.pixel == (255, 255, 255)
+
+
+class Relogio:
+    def __init__(self):
+        self.agora = 0.0
+
+    def monotonic(self):
+        return self.agora
+
+
+class Demorado(ModeloFake):
+    def __init__(self, relogio, segundos):
+        super().__init__()
+        self.relogio, self.segundos = relogio, segundos
+
+    def ler_imagem(self, imagem, *, foto, limite_s):
+        texto = super().ler_imagem(imagem, foto=foto, limite_s=limite_s)
+        self.relogio.agora += self.segundos
+        return texto
+
+
+def test_cada_pagina_recebe_so_o_tempo_que_resta(monkeypatch):
+    relogio = Relogio()
+    monkeypatch.setattr(caso_de_uso, "time", relogio)
+    modelo = Demorado(relogio, MAX_SEGUNDOS_TOTAL - 10)
+    ler(pdf_pagina_imagem("", paginas=2), "pdf", modelo)
+    assert modelo.limites == [MAX_SEGUNDOS_PAGINA, 10]
+
+
+def test_sem_tempo_nao_comeca_outra_pagina(monkeypatch):
+    relogio = Relogio()
+    monkeypatch.setattr(caso_de_uso, "time", relogio)
+    modelo = Demorado(relogio, MAX_SEGUNDOS_TOTAL + 1)
+    with pytest.raises(ArquivoIlegivel, match="demorou"):
+        ler(pdf_pagina_imagem("", paginas=2), "pdf", modelo)
+    assert len(modelo.chamadas) == 1
+
+
+def test_leitura_pronta_nao_e_jogada_fora(monkeypatch):
+    relogio = Relogio()
+    monkeypatch.setattr(caso_de_uso, "time", relogio)
+    assert ler(pdf_pagina_imagem(""), "pdf", Demorado(relogio, MAX_SEGUNDOS_TOTAL + 1)).texto

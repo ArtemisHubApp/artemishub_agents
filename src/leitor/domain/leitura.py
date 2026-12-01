@@ -14,6 +14,10 @@ MAX_SEGUNDOS_PAGINA = 30
 MAX_SEGUNDOS_TOTAL = 85  # o backend espera 90 s
 MAX_CARACTERES = 30_000  # limite do contrato leitor.v1
 MIN_CARACTERES_PAGINA = 20  # abaixo disso a página conta como escaneada
+# Página quase toda coberta por imagem e com pouco texto também é escaneada: o texto costuma ser a marca d'água do
+# aplicativo de scanner.
+FRACAO_DE_IMAGEM_ESCANEADA = 0.5
+MIN_CARACTERES_PAGINA_COM_IMAGEM = 200
 DPI_ESCANEADO = 200
 MODELO_SO_PDF = "pymupdf"
 

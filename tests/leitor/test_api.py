@@ -2,6 +2,7 @@
 
 import json
 import logging
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -92,3 +93,48 @@ def test_duas_leituras_ao_mesmo_tempo_nao_se_misturam(cliente):
 def test_token_curto_impede_a_subida():
     with pytest.raises(RuntimeError, match="16 caracteres"):
         criar_app(ModeloFake(), "curto")
+
+
+class Preso(ModeloFake):
+    """Segura a leitura até o teste soltar, e conta quantas rodam ao mesmo tempo."""
+
+    def __init__(self):
+        super().__init__()
+        self.entrou, self.soltar = threading.Event(), threading.Event()
+        self.ativas = self.maximo = 0
+
+    def ler_imagem(self, imagem, *, foto, limite_s):
+        with self._trava:
+            self.ativas += 1
+            self.maximo = max(self.maximo, self.ativas)
+        self.entrou.set()
+        self.soltar.wait(5)
+        with self._trava:
+            self.ativas -= 1
+        return self.texto
+
+
+@pytest.mark.parametrize("limites", [{"espera_s": 0.05}, {"max_na_fila": 0, "espera_s": 5}], ids=["espera", "fila"])
+def test_leitor_ocupado_responde_503_e_nao_422(limites):
+    modelo = Preso()
+    cliente = TestClient(criar_app(modelo, TOKEN, **limites))
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        primeira = pool.submit(_post, cliente, imagem(), "image/jpeg")
+        assert modelo.entrou.wait(5)
+        segunda = _post(cliente, imagem(), "image/jpeg")
+        modelo.soltar.set()
+    assert segunda.status_code == 503 and segunda.headers["retry-after"]
+    assert primeira.result().status_code == 200
+
+
+def test_uma_leitura_por_vez_e_a_vaga_e_devolvida():
+    modelo = Preso()
+    cliente = TestClient(criar_app(modelo, TOKEN, max_na_fila=3))
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        pendentes = [pool.submit(_post, cliente, imagem(), "image/jpeg") for _ in range(3)]
+        assert modelo.entrou.wait(5)
+        modelo.soltar.set()
+    assert [p.result().status_code for p in pendentes] == [200, 200, 200]
+    assert modelo.maximo == 1
+    assert _post(cliente, pdf_com_senha()).status_code == 422
+    assert _post(cliente, imagem(), "image/jpeg").status_code == 200
