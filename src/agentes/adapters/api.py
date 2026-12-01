@@ -2,7 +2,7 @@
 
 Rodar: `uv run uvicorn src.agentes.adapters.api:app --port 8011`
 
-Nada é guardado entre pedidos. Pergunta, resposta, token e `usuaria_ref` nunca vão para o log.
+Nada é guardado entre pedidos. Pergunta, resposta, currículo, token e `usuaria_ref` nunca vão para o log.
 """
 
 from __future__ import annotations
@@ -74,6 +74,11 @@ class _Lembranca(_Contrato):
     uf: Annotated[Texto, Field(max_length=2)] | None
 
 
+class _Curriculo(_Contrato):
+    texto: Annotated[Texto, Field(min_length=1, max_length=30_000)]
+    objetivo: Annotated[Texto, Field(max_length=300)] | None
+
+
 class Pedido(_Contrato):
     pergunta: Annotated[Texto, Field(min_length=1, max_length=1000)]
     sessao: Annotated[Texto, Field(min_length=1, max_length=200)]
@@ -81,6 +86,7 @@ class Pedido(_Contrato):
     lembranca: _Lembranca | None
     nome: Annotated[Texto, Field(max_length=80)] | None = None  # ainda não usado
     usuaria_ref: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")] | None = None
+    curriculo: _Curriculo | None = None  # validado, ainda não usado: não vai ao grafo, ao LLM nem ao Langfuse
 
 
 Responder = Callable[[Pedido], tuple[Estado, str | None]]
