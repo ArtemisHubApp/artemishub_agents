@@ -43,6 +43,8 @@ MAX_TENTATIVAS = 2  # a primeira e mais uma, se a Validação reprovar
 class Estado(TypedDict, total=False):
     pergunta: str
     sessao: str | None
+    lembranca: Lembranca | None  # a que veio no pedido (API)
+    lembranca_nova: Lembranca | None  # a que o pedido gerou; None quando não muda a memória
     bloqueio: str | None
     intencao: Intencao
     parametros: Parametros
@@ -74,7 +76,9 @@ def construir_grafo(
         if bloqueio:
             return {"bloqueio": bloqueio, "passos": ["orquestrador: pergunta bloqueada pelo guardrail"]}
         sessao = estado.get("sessao")
-        lembranca = memoria.recuperar(sessao) if memoria and sessao else None
+        lembranca = estado.get("lembranca")
+        if lembranca is None and memoria and sessao:
+            lembranca = memoria.recuperar(sessao)
         intencao, uf, termo = interpretar(pergunta), extrair_uf(pergunta), termo_de_ocupacao(pergunta)
         achadas = consulta.buscar_ocupacao(termo) if termo and (intencao.salario or lembranca) else []
         herdados: list[str] = []
@@ -173,16 +177,19 @@ def construir_grafo(
             texto = formatar_resposta(estado["rascunho"], estado.get("evidencias", []), estado.get("dados_salariais"))
         else:
             texto = formatar_abstencao(estado.get("evidencias", []), estado.get("dados_salariais"))
-        _lembrar(estado)
-        return {"resposta_final": texto, "passos": ["resposta: formatada pelo Orquestrador"]}
+        return {"resposta_final": texto, "lembranca_nova": _lembrar(estado),
+                "passos": ["resposta: formatada pelo Orquestrador"]}
 
-    def _lembrar(estado: Estado) -> None:
-        """Guarda intenção, ocupação e UF da pergunta atendida; pergunta bloqueada ou fora de escopo não muda nada."""
+    def _lembrar(estado: Estado) -> Lembranca | None:
+        """Intenção, ocupação e UF da pergunta atendida; pergunta bloqueada ou fora de escopo não muda nada."""
         sessao, intencao, parametros = estado.get("sessao"), estado.get("intencao"), estado.get("parametros")
-        if not memoria or not sessao or estado.get("bloqueio") or not intencao or intencao.fora_de_escopo:
-            return
-        memoria.lembrar(sessao, Lembranca(intencao.salario, intencao.direitos, parametros.cbo_familia,
-                                          parametros.cbo_familia_nome, parametros.ocupacao, parametros.uf))
+        if estado.get("bloqueio") or not intencao or intencao.fora_de_escopo:
+            return None
+        nova = Lembranca(intencao.salario, intencao.direitos, parametros.cbo_familia,
+                         parametros.cbo_familia_nome, parametros.ocupacao, parametros.uf)
+        if memoria and sessao:
+            memoria.lembrar(sessao, nova)
+        return nova
 
     grafo = StateGraph(Estado)
     for nome, funcao in (("orquestrador", orquestrador), ("pesquisa", pesquisa), ("analise_dados", analise_dados),
@@ -198,6 +205,8 @@ def construir_grafo(
     return grafo.compile()
 
 
-def responder(grafo: Any, pergunta: str, config: RunnableConfig | None = None, sessao: str | None = None) -> Estado:
+def responder(grafo: Any, pergunta: str, config: RunnableConfig | None = None, sessao: str | None = None,
+              lembranca: Lembranca | None = None) -> Estado:
     """Roda o grafo para uma pergunta e devolve o estado final (a resposta está em `resposta_final`)."""
-    return grafo.invoke({"pergunta": pergunta, "sessao": sessao, "passos": []}, config=config)
+    entrada = {"pergunta": pergunta, "sessao": sessao, "lembranca": lembranca, "passos": []}
+    return grafo.invoke(entrada, config=config)
