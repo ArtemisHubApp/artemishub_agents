@@ -29,10 +29,14 @@ class BuscadorFake:
 
 class ConsultaFake:
     def __init__(self):
-        self.consultas = []
+        self.consultas, self.grupos_buscados = [], []
 
     def buscar_ocupacao(self, termo):
         return [OCUPACAO] if "analista" in termo else []
+
+    def buscar_ocupacao_por_grupos(self, grupos):
+        self.grupos_buscados.append(grupos)
+        return [OCUPACAO] if any("analista" in variante for grupo in grupos for variante in grupo) else []
 
     def consultar(self, cbo_familia, uf, salario):
         self.consultas.append((cbo_familia, uf, salario))
@@ -94,6 +98,12 @@ def test_so_direitos_nao_consulta_salarios_e_busca_pela_pergunta():
 def test_so_salario_nao_busca_no_rag_e_repassa_o_salario_informado():
     estado, buscador, consulta, _ = _rodar("Sou analista de sistemas em SP e ganho R$ 7.500. Está justo?")
     assert buscador.chamadas == [] and consulta.consultas == [("2124", "SP", 7500.0)]
+
+
+def test_grafo_encaminha_grupos_sem_achatar_variantes():
+    _, _, consulta, _ = _rodar("Quanto ganha uma química na Bahia?")
+
+    assert consulta.grupos_buscados == [(("quimica", "quimico"),)]
 
 
 def test_reprovacao_gera_nova_tentativa_com_o_motivo():

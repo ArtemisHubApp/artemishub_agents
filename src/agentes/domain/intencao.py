@@ -8,6 +8,9 @@ from difflib import get_close_matches
 
 from src.agentes.domain.modelos import Intencao
 
+GrupoDeOcupacao = tuple[str, ...]
+GruposDeOcupacao = tuple[GrupoDeOcupacao, ...]
+
 UFS = {
     "AC": "acre", "AL": "alagoas", "AP": "amapa", "AM": "amazonas", "BA": "bahia", "CE": "ceara",
     "DF": "distrito federal", "ES": "espirito santo", "GO": "goias", "MA": "maranhao", "MT": "mato grosso",
@@ -93,22 +96,6 @@ _PALAVRAS_DA_COMPARACAO = {
 }
 
 
-def conceitos_da_comparacao(pergunta: str) -> list[set[str]]:
-    """O que sobra numa pergunta de comparação: cada palavra com as formas em que a CBO pode escrevê-la."""
-    texto = _sem_acento(pergunta)
-    for nome in sorted(UFS.values(), key=len, reverse=True):
-        texto = re.sub(rf"\b{nome}\b", " ", texto)
-    siglas = {sigla.lower() for sigla in UFS}
-    ignoradas = _PALAVRAS_DA_PERGUNTA | _PALAVRAS_DA_COMPARACAO | siglas
-    return [{palavra, *_formas(palavra)} for palavra in re.findall(r"[a-z]+", texto) if palavra not in ignoradas]
-
-
-def nome_cobre(nome_da_ocupacao: str, conceitos: list[set[str]]) -> bool:
-    """Todas as palavras que sobraram estão no nome: só então é a ocupação citada, e não palavra solta."""
-    palavras = set(re.findall(r"[a-z]+", _sem_acento(nome_da_ocupacao)))
-    return bool(conceitos) and all(formas & palavras for formas in conceitos)
-
-
 def extrair_uf(pergunta: str) -> str | None:
     """Sigla (`DF`; em minúsculas só depois de preposição e se não for palavra comum) ou nome do estado."""
     for sigla in re.findall(r"\b([A-Z]{2})\b", pergunta):
@@ -146,6 +133,42 @@ def termo_de_ocupacao(pergunta: str) -> str:
               if p not in _PALAVRAS_DA_PERGUNTA and p not in siglas and not _parece_palavra_de_conversa(p)
               for forma in _formas(p)]
     return " ".join(termos)
+
+
+def grupos_de_ocupacao(pergunta: str) -> GruposDeOcupacao:
+    """Extrai conceitos e preserva juntas as formas original e CBO de cada palavra.
+
+    `termo_de_ocupacao` permanece como formato de string legado; o grafo usa estes grupos para que formas
+    variantes contribuam uma única vez no ranqueamento.
+    """
+    texto = _sem_acento(pergunta)
+    for nome in sorted(UFS.values(), key=len, reverse=True):
+        texto = re.sub(rf"\b{nome}\b", " ", texto)
+    palavras = re.findall(r"[a-z]+", texto)
+    siglas = {s.lower() for s in UFS}
+    grupos: list[GrupoDeOcupacao] = []
+    vistos: set[frozenset[str]] = set()
+    for palavra in palavras:
+        if (palavra in _PALAVRAS_DA_PERGUNTA or palavra in siglas
+                or _parece_palavra_de_conversa(palavra)):
+            continue
+        variantes = tuple(dict.fromkeys((palavra, *_formas(palavra))))
+        chave = frozenset(variantes)
+        if chave not in vistos:
+            grupos.append(variantes)
+            vistos.add(chave)
+    return tuple(grupos)
+
+
+def conceitos_da_comparacao(pergunta: str) -> GruposDeOcupacao:
+    """Os grupos de ocupação de uma pergunta de comparação, sem as palavras da própria comparação."""
+    return tuple(grupo for grupo in grupos_de_ocupacao(pergunta) if grupo[0] not in _PALAVRAS_DA_COMPARACAO)
+
+
+def nome_cobre(nome_da_ocupacao: str, conceitos: GruposDeOcupacao) -> bool:
+    """Todas as palavras que sobraram estão no nome: só então é a ocupação citada, e não palavra solta."""
+    palavras = set(re.findall(r"[a-z]+", _sem_acento(nome_da_ocupacao)))
+    return bool(conceitos) and all(palavras.intersection(grupo) for grupo in conceitos)
 
 
 def _parece_palavra_de_conversa(palavra: str) -> bool:

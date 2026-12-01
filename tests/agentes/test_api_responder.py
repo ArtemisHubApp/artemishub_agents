@@ -200,3 +200,32 @@ def test_corte_mantem_limites_e_fontes():
 
     resposta = app_com(longo).post("/v1/responder", json=pedido(), headers=AUTORIZACAO).json()["resposta"]
     assert len(resposta) <= 20_000 and resposta.startswith("corpo ") and resposta.endswith("…" + final)
+
+
+@pytest.mark.parametrize("curriculo", [None, {"texto": "Analista [e-mail]", "objetivo": None},
+                                       {"texto": "a", "objetivo": "virar gerente"}])
+def test_curriculo_e_aceito(curriculo):
+    corpo = pedido(curriculo=curriculo)
+    validar("pedido", corpo)
+    assert Montagem().enviar(corpo).status_code == 200
+
+
+def test_curriculo_ainda_nao_chega_ao_redator_nem_ao_log(caplog):
+    montagem = Montagem()
+    corpo = pedido(curriculo={"texto": "trecho-xyz-do-curriculo", "objetivo": "objetivo-xyz"})
+    with caplog.at_level(logging.DEBUG):
+        assert montagem.enviar(corpo).status_code == 200
+    assert "xyz" not in str(montagem.redator.pedidos)
+    assert "xyz" not in "\n".join(r.getMessage() for r in caplog.records)
+
+
+@pytest.mark.parametrize("curriculo", ["texto", {"texto": "", "objetivo": None}, {"texto": "a"},
+                                       {"texto": "a" * 30_001, "objetivo": None},
+                                       {"texto": "a", "objetivo": "o" * 301},
+                                       {"texto": "a", "objetivo": None, "x": 1}])
+def test_curriculo_fora_do_contrato_e_422(curriculo):
+    corpo = pedido(curriculo=curriculo)
+    with pytest.raises(jsonschema.ValidationError):
+        validar("pedido", corpo)
+    r = Montagem().enviar(corpo)
+    assert r.status_code == 422 and "aaaa" not in r.text

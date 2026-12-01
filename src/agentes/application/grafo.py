@@ -27,6 +27,7 @@ from src.agentes.domain.intencao import (
     conceitos_da_comparacao,
     extrair_salario,
     extrair_uf,
+    grupos_de_ocupacao,
     interpretar,
     nome_cobre,
     termo_de_ocupacao,
@@ -88,7 +89,11 @@ def construir_grafo(
         if lembranca is None and memoria and sessao:
             lembranca = memoria.recuperar(sessao)
         intencao, uf, termo = interpretar(pergunta), extrair_uf(pergunta), termo_de_ocupacao(pergunta)
-        achadas = consulta.buscar_ocupacao(termo) if termo and (intencao.salario or lembranca) else []
+        grupos_ocupacao = grupos_de_ocupacao(pergunta)
+        achadas = []
+        if termo and (intencao.salario or lembranca):
+            achadas = (consulta.buscar_ocupacao_por_grupos(grupos_ocupacao) if grupos_ocupacao
+                       else consulta.buscar_ocupacao(termo))
         herdados: list[str] = []
         if compara_pagamento(pergunta) and not intencao.salario:
             achadas = _ocupacoes_citadas(pergunta)
@@ -121,7 +126,7 @@ def construir_grafo(
         conceitos = conceitos_da_comparacao(pergunta)
         if not conceitos:
             return []
-        candidatas = consulta.buscar_ocupacao(" ".join(forma for formas in conceitos for forma in sorted(formas)))
+        candidatas = consulta.buscar_ocupacao_por_grupos(conceitos)
         return [c for c in candidatas if nome_cobre(c["cbo_nome"], conceitos)]
 
     def rotear_entrada(estado: Estado) -> str | list[str]:
