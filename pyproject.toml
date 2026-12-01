@@ -28,7 +28,7 @@ dev = [
     { include-group = "leitor" },
     "httpx>=0.27",
     "jsonschema>=4.23",
-    "dvc>=3.67.1",
+    "dvc[s3]>=3.67.1",
     "pytest>=9.2.0",
     "ruff>=0.17.5",
 ]
