@@ -181,3 +181,14 @@ def test_consulta_rais_busca_grupos_com_catalogo_cbo_real(pergunta, familia):
     resultado = consulta.buscar_ocupacao_por_grupos(grupos_de_ocupacao(pergunta))
 
     assert resultado[0]["cbo_familia"] == familia
+
+
+def test_redator_de_ambiente_aceita_tempo_e_tentativas(monkeypatch):
+    import langchain_openai
+
+    criado = {}
+    monkeypatch.setattr(langchain_openai, "ChatOpenAI", lambda **campos: criado.update(campos))
+    for nome in ("LLM_API_KEY", "LLM_MODEL", "LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY"):
+        monkeypatch.setenv(nome, "falso")
+    redator_de_ambiente(timeout=20, tentativas_extras=0)
+    assert criado["timeout"] == 20 and criado["max_retries"] == 0
