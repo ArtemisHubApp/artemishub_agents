@@ -8,6 +8,9 @@ from difflib import get_close_matches
 
 from src.agentes.domain.modelos import Intencao
 
+GrupoDeOcupacao = tuple[str, ...]
+GruposDeOcupacao = tuple[GrupoDeOcupacao, ...]
+
 UFS = {
     "AC": "acre", "AL": "alagoas", "AP": "amapa", "AM": "amazonas", "BA": "bahia", "CE": "ceara",
     "DF": "distrito federal", "ES": "espirito santo", "GO": "goias", "MA": "maranhao", "MT": "mato grosso",
@@ -100,6 +103,31 @@ def termo_de_ocupacao(pergunta: str) -> str:
               if p not in _PALAVRAS_DA_PERGUNTA and p not in siglas and not _parece_palavra_de_conversa(p)
               for forma in _formas(p)]
     return " ".join(termos)
+
+
+def grupos_de_ocupacao(pergunta: str) -> GruposDeOcupacao:
+    """Extrai conceitos e preserva juntas as formas original e CBO de cada palavra.
+
+    `termo_de_ocupacao` permanece como formato de string legado; o grafo usa estes grupos para que formas
+    variantes contribuam uma única vez no ranqueamento.
+    """
+    texto = _sem_acento(pergunta)
+    for nome in sorted(UFS.values(), key=len, reverse=True):
+        texto = re.sub(rf"\b{nome}\b", " ", texto)
+    palavras = re.findall(r"[a-z]+", texto)
+    siglas = {s.lower() for s in UFS}
+    grupos: list[GrupoDeOcupacao] = []
+    vistos: set[frozenset[str]] = set()
+    for palavra in palavras:
+        if (palavra in _PALAVRAS_DA_PERGUNTA or palavra in siglas
+                or _parece_palavra_de_conversa(palavra)):
+            continue
+        variantes = tuple(dict.fromkeys((palavra, *_formas(palavra))))
+        chave = frozenset(variantes)
+        if chave not in vistos:
+            grupos.append(variantes)
+            vistos.add(chave)
+    return tuple(grupos)
 
 
 def _parece_palavra_de_conversa(palavra: str) -> bool:
