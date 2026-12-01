@@ -3,7 +3,18 @@ name: Dados da RAIS
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, staging]
+    paths:
+      - .github/workflows/data.yml
+      - .dvc/config
+      - .dvcignore
+      - config/**
+      - data/**
+      - src/rais_*.py
+      - src/salarios.py
+      - pyproject.toml
+      - uv.lock
+  pull_request:
     paths:
       - .github/workflows/data.yml
       - .dvc/config
@@ -24,6 +35,8 @@ concurrency:
 
 jobs:
   agregados:
+    # PR de fork não recebe os secrets: o job é pulado em vez de falhar
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -47,5 +60,7 @@ jobs:
       - name: Conferir tabelas agregadas
         run: |
           uv run --locked python -m src.salarios gerar --ano 2025
-          git diff --exit-code -- data/agregados/
-          test -z "$(git ls-files --others --exclude-standard -- data/agregados/)"
+          if ! git diff --exit-code -- data/agregados/ || [[ -n "$(git ls-files --others --exclude-standard -- data/agregados/)" ]]; then
+            echo "::error::data/agregados/ está defasado: rode 'uv run python -m src.salarios gerar --ano 2025' e commite o resultado."
+            exit 1
+          fi
