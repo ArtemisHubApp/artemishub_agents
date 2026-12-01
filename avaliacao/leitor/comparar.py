@@ -20,7 +20,10 @@ a variável, baixa sozinho. O Florence-2 precisa de `transformers` e acesso ao H
 from __future__ import annotations
 
 import argparse
+import base64
 import collections
+import difflib
+import io
 import json
 import os
 import platform
@@ -30,6 +33,7 @@ import subprocess
 import sys
 import time
 import unicodedata
+import urllib.request
 from pathlib import Path
 
 import numpy as np
@@ -93,24 +97,41 @@ def _motor_doctr():
 
 def _motor_florence2():
     import torch
-    from transformers import AutoModelForCausalLM, AutoProcessor
+    from transformers import AutoProcessor, Florence2ForConditionalGeneration
 
     torch.set_num_threads(int(THREADS))
-    nome = "microsoft/Florence-2-base"
-    modelo = AutoModelForCausalLM.from_pretrained(nome, trust_remote_code=True).eval()
-    processador = AutoProcessor.from_pretrained(nome, trust_remote_code=True)
+    nome = os.environ.get("FLORENCE_PESOS", "florence-community/Florence-2-base")
+    modelo = Florence2ForConditionalGeneration.from_pretrained(nome).eval()  # classe nativa: sem código remoto
+    processador = AutoProcessor.from_pretrained(nome)
 
     def ler(img: Image.Image) -> str:
         entrada = processador(text="<OCR>", images=img.convert("RGB"), return_tensors="pt")
         with torch.no_grad():
-            ids = modelo.generate(input_ids=entrada["input_ids"], pixel_values=entrada["pixel_values"],
-                                  max_new_tokens=1024, num_beams=3)
+            ids = modelo.generate(**entrada, max_new_tokens=1024, num_beams=3)
         return processador.batch_decode(ids, skip_special_tokens=True)[0]
 
-    return f"{nome}", ler
+    return "Florence-2-base", ler
 
 
-MOTORES = {"tesseract": _motor_tesseract, "rapidocr": _motor_rapidocr, "doctr": _motor_doctr,
+def _motor_llama():
+    """Modelo de visão e linguagem servido pelo `llama-server` noutro container, numa rede interna sem internet."""
+    url, instrucao = os.environ["LLAMA_URL"], os.environ["LLAMA_PROMPT"]
+
+    def ler(img: Image.Image) -> str:
+        png = io.BytesIO()
+        img.convert("RGB").save(png, format="PNG")
+        dados = "data:image/png;base64," + base64.b64encode(png.getvalue()).decode()
+        conteudo = [{"type": "image_url", "image_url": {"url": dados}}, {"type": "text", "text": instrucao}]
+        pedido = {"messages": [{"role": "user", "content": conteudo}], "temperature": 0, "max_tokens": 1500}
+        requisicao = urllib.request.Request(f"{url}/v1/chat/completions", data=json.dumps(pedido).encode(),
+                                            headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(requisicao, timeout=900) as resposta:
+            return json.load(resposta)["choices"][0]["message"]["content"]
+
+    return f"llama.cpp: {os.environ['LLAMA_MODELO']}", ler
+
+
+MOTORES = {"llama": _motor_llama, "tesseract": _motor_tesseract, "rapidocr": _motor_rapidocr, "doctr": _motor_doctr,
            "florence2": _motor_florence2}
 
 
@@ -153,6 +174,24 @@ def metricas(lido: str, esperado: str) -> dict[str, float]:
     }
 
 
+def _palavras(texto: str) -> list[str]:
+    limpo = "".join(c if c.isalnum() else " " for c in sem_acentos(normalizar(texto)).casefold())
+    return limpo.split()
+
+
+def inventadas(lido: str, esperado: str) -> float:
+    """Fração das palavras lidas sem nada parecido no gabarito: separa texto inventado de letra trocada."""
+    lidas, existentes = _palavras(lido), set(_palavras(esperado))
+    if not lidas:
+        return 0.0
+    return sum(not difflib.get_close_matches(p, existentes, n=1, cutoff=0.7) for p in lidas) / len(lidas)
+
+
+def pico_de_memoria_mb(proprio: int, filhos: int, plataforma: str) -> float:
+    """`ru_maxrss` vem em KB no Linux e em bytes no macOS. Os filhos entram: o Tesseract roda neles."""
+    return (proprio + filhos) / (1024**2 if plataforma == "darwin" else 1024)
+
+
 # ---------------------------------------------------------------- execução
 
 
@@ -167,10 +206,12 @@ def carregar_imagem(caminho: Path) -> Image.Image:
     return ImageOps.exif_transpose(Image.open(caminho)).convert("RGB")
 
 
-def arquivos(pasta: Path) -> list[tuple[str, str, Path]]:
+def arquivos(pasta: Path, cvs: list[str] | None = None) -> list[tuple[str, str, Path]]:
     saida = []
     for gabarito in sorted((AQUI / "gabarito").glob("*.txt")):
         cv = gabarito.stem
+        if cvs and cv not in cvs:
+            continue
         for condicao in CONDICOES:
             for ext in (".pdf", ".jpg"):
                 caminho = pasta / f"{cv}_{condicao}{ext}"
@@ -181,7 +222,7 @@ def arquivos(pasta: Path) -> list[tuple[str, str, Path]]:
     return saida
 
 
-def rodar_motor(nome: str, pasta: Path) -> dict:
+def rodar_motor(nome: str, pasta: Path, cvs: list[str] | None = None) -> dict:
     """Roda dentro do processo filho: lê tudo com um motor e devolve as medições."""
     base, _, opcao = nome.partition("+")  # "tesseract+prep": o mesmo motor com o pré-processamento do leitor
     inicio_carga = time.perf_counter()
@@ -193,7 +234,7 @@ def rodar_motor(nome: str, pasta: Path) -> dict:
         descricao += " + pré-processamento"
     carga = time.perf_counter() - inicio_carga
     leituras = []
-    for i, (cv, condicao, caminho) in enumerate(arquivos(pasta)):
+    for i, (cv, condicao, caminho) in enumerate(arquivos(pasta, cvs)):
         img = carregar_imagem(caminho)
         inicio = time.perf_counter()
         if opcao == "prep":
@@ -202,8 +243,11 @@ def rodar_motor(nome: str, pasta: Path) -> dict:
         segundos = time.perf_counter() - inicio
         esperado = (AQUI / "gabarito" / f"{cv}.txt").read_text(encoding="utf-8")
         leituras.append({"cv": cv, "condicao": condicao, "segundos": segundos, "aquecimento": i == 0,
-                         **metricas(texto, esperado), "texto": texto})
-    memoria_mb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024
+                         **metricas(texto, esperado),
+                         "inventadas": inventadas(texto, esperado), "texto": texto})
+        print(f"    {cv} {condicao} {segundos:.1f}s cer={leituras[-1]['cer']:.3f}", file=sys.stderr, flush=True)
+    proprio, filhos = (resource.getrusage(q).ru_maxrss for q in (resource.RUSAGE_SELF, resource.RUSAGE_CHILDREN))
+    memoria_mb = pico_de_memoria_mb(proprio, filhos, sys.platform)
     return {"motor": nome, "descricao": descricao, "carga_s": carga, "memoria_max_mb": memoria_mb,
             "leituras": leituras}
 
@@ -221,7 +265,7 @@ def resumir(resultado: dict) -> dict:
     }
     for condicao in sorted({x["condicao"] for x in leituras}, key=lambda c: (c not in CONDICOES, c)):
         grupo = [x for x in leituras if x["condicao"] == condicao]
-        for m in ("cer", "cer_sem_acentos", "wer", "cobertura"):
+        for m in ("cer", "cer_sem_acentos", "wer", "cobertura", "inventadas"):
             resumo[f"{m}_{condicao}"] = round(statistics.mean(x[m] for x in grupo), 3)
     return resumo
 
@@ -231,12 +275,13 @@ def main() -> None:
     parser.add_argument("pasta", type=Path)
     parser.add_argument("--motores", nargs="+", default=["tesseract", "rapidocr", "doctr"])
     parser.add_argument("--saida", type=Path, default=AQUI / "resultados")
+    parser.add_argument("--cvs", nargs="+", help="só estes currículos (ex.: cv01 cv02)")
     parser.add_argument("--mlflow", action="store_true", help="registra um run por motor (MLFLOW_TRACKING_URI)")
     parser.add_argument("--filho", help=argparse.SUPPRESS)
     args = parser.parse_args()
 
     if args.filho:  # processo do motor
-        print(json.dumps(rodar_motor(args.filho, args.pasta)))
+        print(json.dumps(rodar_motor(args.filho, args.pasta, args.cvs)))
         return
 
     args.saida.mkdir(parents=True, exist_ok=True)
@@ -246,11 +291,11 @@ def main() -> None:
         if nome.partition("+")[0] not in MOTORES:
             parser.error(f"motor desconhecido: {nome}")
         print(f"→ {nome}", file=sys.stderr)
-        proc = subprocess.run([sys.executable, __file__, str(args.pasta), "--filho", nome], capture_output=True,
-                              text=True, env=env)
+        proc = subprocess.run([sys.executable, __file__, str(args.pasta), "--filho", nome,
+                               *(["--cvs", *args.cvs] if args.cvs else [])], stdout=subprocess.PIPE, text=True, env=env)
         if proc.returncode != 0:
-            print(f"  {nome} falhou:\n{proc.stderr[-1500:]}", file=sys.stderr)
-            resumos.append({"motor": nome, "erro": proc.stderr.strip().splitlines()[-1][:300]})
+            print(f"  {nome} falhou (erro acima)", file=sys.stderr)
+            resumos.append({"motor": nome, "erro": f"código {proc.returncode}"})
             continue
         resultado = json.loads(proc.stdout.strip().splitlines()[-1])
         # as leituras completas ficam fora do git (data/), só o resumo é versionado
