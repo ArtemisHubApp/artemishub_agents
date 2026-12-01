@@ -15,7 +15,19 @@ dependencies = [
 ]
 
 [dependency-groups]
+# Serviço leitor de currículo: imagem própria, sem LangGraph (`uv sync --no-default-groups --group leitor`)
+leitor = [
+    "fastapi>=0.115",
+    "uvicorn>=0.30",
+    "pymupdf>=1.24",
+    "pillow>=10.4",
+    "opencv-python-headless>=4.10",
+    "pytesseract>=0.3.13",
+]
 dev = [
+    { include-group = "leitor" },
+    "httpx>=0.27",
+    "jsonschema>=4.23",
     "dvc[s3]>=3.67.1",
     "pytest>=9.2.0",
     "ruff>=0.17.5",

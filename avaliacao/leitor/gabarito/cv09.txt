@@ -1,0 +1,13 @@
+Fernanda Lima Quaresma
+fernanda.quaresma@exemplo.com.br | +55 (31) 98822-1904
+Belo Horizonte - MG
+Resumo
+Engenheira de Computação, especialista sênior em nuvem e confiabilidade (SRE), com 11 anos de experiência em infraestrutura de alta disponibilidade.
+Experiência
+Especialista em Confiabilidade, PagFácil Pagamentos (2020 a atual): migração para Kubernetes na AWS e disponibilidade de 99,95%
+Analista de Infraestrutura, Telecom Minas (2014 a 2020): automação com Ansible e Terraform
+Formação
+Engenharia de Computação, CEFET-MG, 2009 a 2014
+Competências
+AWS, Kubernetes, Terraform, Prometheus, Go
+Certificação AWS Solutions Architect Professional
