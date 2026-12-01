@@ -68,7 +68,7 @@
         },
         "usuaria_ref": {
           "description": "Pseudônimo da usuária (HMAC), usado só no rastreio.",
-          "anyOf": [{ "type": "string", "pattern": "^[0-9a-f]{64}$" }, { "type": "null" }]
+          "anyOf": [{ "type": "string", "maxLength": 64, "pattern": "^[0-9a-f]{64}$" }, { "type": "null" }]
         }
       }
     },
