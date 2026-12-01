@@ -168,3 +168,14 @@ def test_redator_de_ambiente_com_chave_usa_o_llm(monkeypatch):
 ])
 def test_consulta_rais_corrige_erro_de_digitacao_pelas_palavras_da_cbo(termo, familia):
     assert ConsultaRais().buscar_ocupacao(termo)[0]["cbo_familia"] == familia
+
+
+def test_redator_de_ambiente_aceita_tempo_e_tentativas(monkeypatch):
+    import langchain_openai
+
+    criado = {}
+    monkeypatch.setattr(langchain_openai, "ChatOpenAI", lambda **campos: criado.update(campos))
+    for nome in ("LLM_API_KEY", "LLM_MODEL", "LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY"):
+        monkeypatch.setenv(nome, "falso")
+    redator_de_ambiente(timeout=20, tentativas_extras=0)
+    assert criado["timeout"] == 20 and criado["max_retries"] == 0

@@ -280,6 +280,7 @@ version = "0.1.0"
 source = { virtual = "." }
 dependencies = [
     { name = "artemishub-rag" },
+    { name = "fastapi" },
     { name = "langchain-openai" },
     { name = "langfuse" },
     { name = "langgraph" },
@@ -287,6 +288,7 @@ dependencies = [
     { name = "py7zr" },
     { name = "pyarrow" },
     { name = "python-dotenv" },
+    { name = "uvicorn" },
     { name = "xlrd" },
 ]
 
@@ -316,6 +318,7 @@ leitor = [
 [package.metadata]
 requires-dist = [
     { name = "artemishub-rag", git = "https://github.com/ArtemisHubApp/artemishub_rag?rev=a4eb635f9c62b4749fff09ac2da6fa82d061a926" },
+    { name = "fastapi", specifier = ">=0.115" },
     { name = "langchain-openai", specifier = ">=1.8.3" },
     { name = "langfuse", specifier = ">=5.2.0" },
     { name = "langgraph", specifier = ">=1.2.23" },
@@ -323,6 +326,7 @@ requires-dist = [
     { name = "py7zr", specifier = ">=1.1.4" },
     { name = "pyarrow", specifier = ">=26.0.1" },
     { name = "python-dotenv", specifier = ">=1.2.4" },
+    { name = "uvicorn", specifier = ">=0.30" },
     { name = "xlrd", specifier = ">=2.0.2" },
 ]
 

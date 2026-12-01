@@ -70,6 +70,15 @@ uv run python -m src.agentes.demo    # protótipo multiagente com a pergunta da 
 uv run python -m src.agentes.chat    # conversa com os agentes pelo terminal (/passos, /esquecer, /ajuda, /sair)
 ```
 
+### API para o backend
+
+```bash
+uv run uvicorn src.agentes.adapters.api:app --port 8011
+curl http://127.0.0.1:8011/health     # {"status":"ok","rag":true,"llm":true,"rastreio":true}
+```
+
+Precisa de `ARTEMIS_AGENTS_TOKEN` (16 caracteres ou mais), o mesmo do backend. No `.env` do backend, aponte `ARTEMIS_AGENTS_URL` para `http://127.0.0.1:8011`. `POST /v1/responder` segue [contratos/responder.v1.schema.json](contratos/responder.v1.schema.json); a API não guarda nada entre pedidos. `rag`, `llm` ou `rastreio` em `false` mostram o que subiu desligado. A subida leva uns 20 s, porque carrega o modelo do RAG. Detalhes: [docs/multiagentes.md](docs/multiagentes.md#api-para-o-backend).
+
 ### Baixar os dados da RAIS
 
 O remote S3 do DVC aponta para o DagsHub e já está configurado em `.dvc/config`, sem credenciais. Para baixar os arquivos detalhados, configure localmente `AWS_ACCESS_KEY_ID` e `AWS_SECRET_ACCESS_KEY` com acesso de leitura e execute:

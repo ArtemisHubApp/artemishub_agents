@@ -4,6 +4,8 @@ version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
     "artemishub-rag",
+    "fastapi>=0.115",
+    "uvicorn>=0.30",
     "langchain-openai>=1.8.3",
     "langfuse>=5.2.0",
     "langgraph>=1.2.23",

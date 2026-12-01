@@ -1,0 +1,209 @@
+"""API HTTP do orquestrador (`contratos/responder.v1.schema.json`). Só o backend chama, com token de serviço.
+
+Rodar: `uv run uvicorn src.agentes.adapters.api:app --port 8011`
+
+Nada é guardado entre pedidos. Pergunta, resposta, token e `usuaria_ref` nunca vão para o log.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import secrets
+import threading
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
+from dataclasses import asdict
+from typing import Annotated, Any
+
+from fastapi import FastAPI, HTTPException, Request
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError
+from starlette.concurrency import run_in_threadpool
+
+from src.agentes.adapters.llm import RedatorPadrao, redator_de_ambiente
+from src.agentes.adapters.rag_pacote import BuscadorArtemisRag
+from src.agentes.adapters.rastreio import (
+    AMBIENTES_DA_API,
+    LangfuseRastreador,
+    criar_rastreador,
+    rastrear_para_api,
+    scores_do_resultado,
+)
+from src.agentes.adapters.salarios_rais import ConsultaRais
+from src.agentes.application.grafo import TEMA_IGUALDADE, Estado, construir_grafo
+from src.agentes.application.portas import FonteIndisponivel, RastreadorNulo
+from src.agentes.demo import carregar_ambiente
+from src.agentes.domain.modelos import Lembranca
+from src.agentes.domain.resposta import cortar_resposta
+
+MAX_CORPO = 256 * 1024
+MAX_RESPOSTA = 20_000
+MAX_SIMULTANEOS = 4
+TOKEN_MINIMO = 16
+LLM_LIMITE_S = 20  # o backend desiste em 60 s e a Validação pode pedir um segundo rascunho
+
+log = logging.getLogger(__name__)
+
+
+def _sem_nul(texto: str) -> str:
+    if "\x00" in texto:
+        raise ValueError("caractere inválido")
+    return texto
+
+
+Texto = Annotated[str, AfterValidator(_sem_nul)]
+
+
+class _Contrato(BaseModel):
+    """Espelha o `pedido` do schema: sem conversão de tipos, sem campo a mais e sem eco no erro."""
+
+    model_config = ConfigDict(strict=True, extra="forbid", hide_input_in_errors=True)
+
+
+class _Troca(_Contrato):
+    pergunta: Texto
+    resposta: Texto
+
+
+class _Lembranca(_Contrato):
+    salario: bool
+    direitos: bool
+    cbo_familia: Annotated[Texto, Field(max_length=20)] | None
+    cbo_familia_nome: Annotated[Texto, Field(max_length=200)] | None
+    ocupacao: Annotated[Texto, Field(max_length=200)] | None
+    uf: Annotated[Texto, Field(max_length=2)] | None
+
+
+class Pedido(_Contrato):
+    pergunta: Annotated[Texto, Field(min_length=1, max_length=1000)]
+    sessao: Annotated[Texto, Field(min_length=1, max_length=200)]
+    historico: Annotated[list[_Troca], Field(max_length=3)]  # validado, ainda não usado
+    lembranca: _Lembranca | None
+    nome: Annotated[Texto, Field(max_length=80)] | None = None  # ainda não usado
+    usuaria_ref: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")] | None = None
+
+
+Responder = Callable[[Pedido], tuple[Estado, str | None]]
+
+
+def responder_com_grafo(grafo: Any, rastreador: LangfuseRastreador | RastreadorNulo,
+                        contexto: dict[str, str]) -> Responder:
+    def responder(pedido: Pedido) -> tuple[Estado, str | None]:
+        lembranca = None
+        if pedido.lembranca:
+            campos = pedido.lembranca.model_dump()
+            lembranca = Lembranca(**{**campos, "uf": campos["uf"] or "BR"})
+        return rastrear_para_api(rastreador, grafo, pedido.pergunta, contexto, sessao=pedido.sessao,
+                                 lembranca=lembranca, usuaria_ref=pedido.usuaria_ref)
+
+    return responder
+
+
+def _limpo(texto: str) -> str:
+    """O Postgres do backend não guarda NUL nem surrogate solto, e o contrato os recusa."""
+    return texto.replace("\x00", "").encode("utf-8", "ignore").decode("utf-8")
+
+
+def _resposta(estado: Estado, trace_id: str | None) -> dict[str, Any]:
+    scores = {nome: valor for nome, valor, _ in scores_do_resultado(estado)}
+    texto = cortar_resposta(_limpo(estado["resposta_final"]), MAX_RESPOSTA)
+    if not texto.strip():
+        raise ValueError("resposta vazia")
+    lembranca = estado.get("lembranca_nova")
+    return {
+        "resposta": texto,
+        "aprovada": bool(scores["validacao_aprovada"]),
+        "bloqueada": bool(scores["bloqueada"]),
+        "fora_de_escopo": bool(scores["fora_de_escopo"]),
+        "lembranca": asdict(lembranca) if lembranca else None,
+        "trace_id": trace_id,
+        "passos": [_limpo(passo) for passo in estado.get("passos", [])],
+    }
+
+
+def criar_app(responder: Responder, token: str, *, saude: dict[str, bool], max_simultaneos: int = MAX_SIMULTANEOS,
+              ao_desligar: Callable[[], None] | None = None) -> FastAPI:
+    if len(token) < TOKEN_MINIMO:
+        raise RuntimeError(f"ARTEMIS_AGENTS_TOKEN precisa de pelo menos {TOKEN_MINIMO} caracteres")
+
+    @asynccontextmanager
+    async def ciclo_de_vida(_: FastAPI) -> AsyncIterator[None]:
+        yield
+        if ao_desligar:
+            ao_desligar()
+
+    app = FastAPI(title="Artemis agentes", version="1", docs_url=None, redoc_url=None, openapi_url=None,
+                  lifespan=ciclo_de_vida)
+    vagas = threading.BoundedSemaphore(max_simultaneos)
+
+    @app.get("/health")
+    async def health() -> dict[str, Any]:
+        return {"status": "ok", **saude}
+
+    @app.post("/v1/responder")
+    async def responder_pergunta(request: Request) -> dict[str, Any]:
+        autorizacao = request.headers.get("authorization", "")
+        if not secrets.compare_digest(autorizacao.encode(), f"Bearer {token}".encode()):
+            raise HTTPException(401, "token inválido")
+        if not vagas.acquire(blocking=False):  # antes de ler o corpo: nada se acumula na memória
+            raise HTTPException(503, "agentes ocupados, tente de novo", headers={"Retry-After": "10"})
+        try:
+            corpo = bytearray()
+            async for bloco in request.stream():
+                corpo += bloco
+                if len(corpo) > MAX_CORPO:
+                    raise HTTPException(413, "pedido grande demais")
+            try:
+                pedido = Pedido.model_validate_json(bytes(corpo))
+            except ValidationError:
+                raise HTTPException(422, "pedido inválido") from None
+            try:
+                estado, trace_id = await run_in_threadpool(responder, pedido)
+                return _resposta(estado, trace_id)
+            except Exception as erro:  # a mensagem pode citar a pergunta: só o tipo vai para o log
+                log.error("Falha ao responder: %s", type(erro).__name__)
+                raise HTTPException(500, "erro interno") from None
+        finally:
+            vagas.release()
+
+    return app
+
+
+def _rag_responde(buscador: BuscadorArtemisRag) -> bool:
+    """Busca de aquecimento: a primeira carrega o modelo (~20 s), que não deve cair na primeira pergunta."""
+    try:
+        buscador.buscar(TEMA_IGUALDADE, 1)
+    except FonteIndisponivel as erro:
+        log.warning("RAG indisponível na partida: %s", erro)
+        return False
+    except Exception as erro:  # sobe mesmo assim: as perguntas de salário não dependem do RAG
+        log.warning("RAG indisponível na partida: %s", type(erro).__name__)
+        return False
+    return True
+
+
+def montar_app() -> FastAPI:
+    carregar_ambiente()
+    token = os.getenv("ARTEMIS_AGENTS_TOKEN", "")
+    rastreador = criar_rastreador(aceitos=AMBIENTES_DA_API)  # antes do redator: define o ambiente do Langfuse
+    redator = redator_de_ambiente(timeout=LLM_LIMITE_S, tentativas_extras=0)
+    buscador = BuscadorArtemisRag.de_ambiente()
+    grafo = construir_grafo(buscador, ConsultaRais(), redator, rastreador)
+    usa_llm = not isinstance(redator, RedatorPadrao)
+    contexto = {
+        "interface": "api",
+        "redator": type(redator).__name__,
+        "modelo": os.getenv("LLM_MODEL", "") if usa_llm else "rascunho-padrao",
+        "rag": "pacote-parcial" if buscador.parcial else "pacote",
+        "prompt_label": os.getenv("LANGFUSE_PROMPT_LABEL", "production"),
+    }
+    rastreio = isinstance(rastreador, LangfuseRastreador)
+    saude = {"rag": _rag_responde(buscador), "llm": usa_llm, "rastreio": rastreio}
+    return criar_app(responder_com_grafo(grafo, rastreador, contexto), token, saude=saude,
+                     ao_desligar=rastreador.cliente.flush if rastreio else None)
+
+
+def __getattr__(nome: str):  # `uvicorn src.agentes.adapters.api:app` monta a app só quando é pedida
+    if nome == "app":
+        return montar_app()
+    raise AttributeError(nome)

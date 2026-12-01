@@ -16,10 +16,12 @@ from typing import Any
 
 from src.agentes.application.grafo import Estado, responder
 from src.agentes.application.portas import Etapa, RastreadorNulo
+from src.agentes.domain.modelos import Lembranca
 
 NOME_TRACE = "responder-pergunta"
 TAGS = ["prototipo-multiagente"]
-AMBIENTES = ("development", "demo")  # production fica para a API do backend (#36)
+AMBIENTES = ("development", "demo")  # chat e demo
+AMBIENTES_DA_API = (*AMBIENTES, "production")
 
 Contexto = dict[str, str]
 """Como a pergunta foi atendida: interface (chat/demo), redator, modelo, modo do RAG, label do prompt."""
@@ -39,18 +41,19 @@ def release_atual(executar: Callable[..., subprocess.CompletedProcess[str]] = su
     return resultado.stdout.strip() if resultado.returncode == 0 and resultado.stdout.strip() else "desconhecida"
 
 
-def configurar_ambiente(ambiente: str | None, release: str | None = None) -> None:
+def configurar_ambiente(ambiente: str | None, release: str | None = None,
+                        aceitos: tuple[str, ...] = AMBIENTES) -> None:
     """Define o environment e o release do Langfuse. Precisa rodar antes do cliente ser criado."""
     escolhido = ambiente or os.getenv("LANGFUSE_TRACING_ENVIRONMENT") or "development"
-    if escolhido not in AMBIENTES:
-        raise ValueError(f"Ambiente {escolhido!r} não é aceito aqui; use {', '.join(AMBIENTES)} "
-                         "(production fica para a API do backend).")
+    if escolhido not in aceitos:
+        raise ValueError(f"Ambiente {escolhido!r} não é aceito aqui; use {', '.join(aceitos)} "
+                         "(production é só da API).")
     os.environ["LANGFUSE_TRACING_ENVIRONMENT"] = escolhido
     os.environ.setdefault("LANGFUSE_RELEASE", release or release_atual())
 
 
-def atributos_do_trace(contexto: Contexto, sessao: str | None) -> dict[str, Any]:
-    """Atributos propagados a todas as observações: nome do trace, tags, sessão e metadata em texto."""
+def atributos_do_trace(contexto: Contexto, sessao: str | None, usuaria_ref: str | None = None) -> dict[str, Any]:
+    """Atributos de todas as observações: nome do trace, tags, sessão, usuária (pseudônimo) e metadata em texto."""
     atributos: dict[str, Any] = {
         "trace_name": NOME_TRACE,
         "tags": [*TAGS, contexto.get("interface", "desconhecida")],
@@ -58,6 +61,8 @@ def atributos_do_trace(contexto: Contexto, sessao: str | None) -> dict[str, Any]
     }
     if sessao:
         atributos["session_id"] = sessao
+    if usuaria_ref:
+        atributos["user_id"] = usuaria_ref
     return atributos
 
 
@@ -113,36 +118,54 @@ class LangfuseRastreador:
             yield _EtapaLangfuse(observacao)
 
 
-def rastrear_pergunta(rastreador: LangfuseRastreador | RastreadorNulo, grafo: Any, pergunta: str,
-                      contexto: Contexto, sessao: str | None = None) -> tuple[Estado, str | None]:
-    """Roda o grafo dentro de um trace `responder-pergunta`: entrada é a pergunta, saída é a resposta final.
-
-    `sessao` agrupa os traces de uma mesma conversa (chat no terminal) no Sessions view do Langfuse.
-    """
-    if not isinstance(rastreador, LangfuseRastreador):
-        return responder(grafo, pergunta, sessao=sessao), None
+def _responder_no_trace(rastreador: LangfuseRastreador, grafo: Any, pergunta: str, contexto: Contexto,
+                        sessao: str | None, lembranca: Lembranca | None,
+                        usuaria_ref: str | None) -> tuple[Estado, str]:
+    """Roda o grafo dentro de um trace `responder-pergunta` e devolve o estado final e o id do trace."""
     from langfuse import propagate_attributes
     from langfuse.langchain import CallbackHandler
 
     cliente = rastreador.cliente
+    with cliente.start_as_current_observation(name=NOME_TRACE, as_type="agent", input=pergunta) as raiz:
+        with propagate_attributes(**atributos_do_trace(contexto, sessao, usuaria_ref)):
+            estado = responder(grafo, pergunta, {"callbacks": [CallbackHandler()], "run_name": "fluxo-multiagente"},
+                               sessao=sessao, lembranca=lembranca)
+        raiz.update(output=estado["resposta_final"], metadata=metadata_do_resultado(estado))
+        for nome, valor, tipo in scores_do_resultado(estado):
+            raiz.score_trace(name=nome, value=valor, data_type=tipo)
+        return estado, raiz.trace_id
+
+
+def rastrear_pergunta(rastreador: LangfuseRastreador | RastreadorNulo, grafo: Any, pergunta: str,
+                      contexto: Contexto, sessao: str | None = None) -> tuple[Estado, str | None]:
+    """Para o chat e a demo: devolve o estado e o link do trace (ou `None` sem Langfuse).
+
+    `sessao` agrupa os traces de uma mesma conversa no Sessions view do Langfuse.
+    """
+    if not isinstance(rastreador, LangfuseRastreador):
+        return responder(grafo, pergunta, sessao=sessao), None
+    cliente = rastreador.cliente
     try:
-        with cliente.start_as_current_observation(name=NOME_TRACE, as_type="agent", input=pergunta) as raiz:
-            with propagate_attributes(**atributos_do_trace(contexto, sessao)):
-                estado = responder(grafo, pergunta,
-                                   {"callbacks": [CallbackHandler()], "run_name": "fluxo-multiagente"}, sessao=sessao)
-            raiz.update(output=estado["resposta_final"], metadata=metadata_do_resultado(estado))
-            for nome, valor, tipo in scores_do_resultado(estado):
-                raiz.score_trace(name=nome, value=valor, data_type=tipo)
-            link = cliente.get_trace_url(trace_id=raiz.trace_id)
+        estado, trace_id = _responder_no_trace(rastreador, grafo, pergunta, contexto, sessao, None, None)
+        link = cliente.get_trace_url(trace_id=trace_id)
     finally:
         cliente.flush()  # script curto: sem flush, o trace (inclusive o de erro) não chega ao Langfuse
     return estado, link
 
 
-def criar_rastreador() -> LangfuseRastreador | RastreadorNulo:
+def rastrear_para_api(rastreador: LangfuseRastreador | RastreadorNulo, grafo: Any, pergunta: str,
+                      contexto: Contexto, *, sessao: str, lembranca: Lembranca | None,
+                      usuaria_ref: str | None) -> tuple[Estado, str | None]:
+    """Para a API: devolve o id do trace. Não faz flush nem busca o link, que custariam rede a cada pedido."""
+    if not isinstance(rastreador, LangfuseRastreador):
+        return responder(grafo, pergunta, sessao=sessao, lembranca=lembranca), None
+    return _responder_no_trace(rastreador, grafo, pergunta, contexto, sessao, lembranca, usuaria_ref)
+
+
+def criar_rastreador(aceitos: tuple[str, ...] = AMBIENTES) -> LangfuseRastreador | RastreadorNulo:
     if not langfuse_configurado():
         return RastreadorNulo()
-    configurar_ambiente(None)  # sem escolha explícita: o do .env ou development
+    configurar_ambiente(None, aceitos=aceitos)  # sem escolha explícita: o do .env ou development
     from langfuse import get_client  # importa depois do .env carregado, como pede a documentação
 
     return LangfuseRastreador(get_client())
