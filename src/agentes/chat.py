@@ -13,23 +13,151 @@ import argparse
 import uuid
 from collections.abc import Callable
 
+from langgraph.types import Command
+
 from src.agentes.adapters.memoria import MemoriaEmProcesso
+from src.agentes.adapters.negociacao_llm import negociacao_de_ambiente
 from src.agentes.adapters.rastreio import AMBIENTES, configurar_ambiente
+from src.agentes.adapters.salarios_rais import ConsultaRais
+from src.agentes.application.negociacao import construir_grafo_negociacao
+from src.agentes.application.portas import (
+    AvaliadorNegociacao,
+    ConsultaSalarial,
+    MemoriaDaConversa,
+    NegociadorLLM,
+    Rastreador,
+)
 from src.agentes.demo import Responder, carregar_ambiente, montar
+from src.agentes.domain.negociacao import CenarioNegociacao, ReferenciaSalarial, referencia_de_dados_salariais
 
 BOAS_VINDAS = (
     "Artemis: pergunte sobre salário em carreiras STEM ou sobre seus direitos no trabalho.\n"
     "Eu lembro só a ocupação e o lugar da última pergunta (\"e no DF?\" funciona); não guardo seu salário nem "
-    "dados pessoais. Digite /ajuda para ver os comandos."
+    "dados pessoais. Digite /negociar para simular uma negociação salarial ou /ajuda para ver os comandos."
 )
-AJUDA = ("Comandos: /passos liga ou desliga o passo a passo dos agentes; /esquecer apaga o que lembro da conversa; "
-         "/ajuda mostra esta ajuda; /sair encerra.")
+AJUDA = (
+    "Comandos: /negociar inicia uma simulação de negociação salarial; /passos liga ou desliga o passo a passo "
+    "dos agentes; /esquecer apaga o que lembro da conversa; /ajuda mostra esta ajuda; /sair encerra."
+)
 DESPEDIDA = "Até logo!"
 PROMPT = "\nvocê> "
+PROMPT_NEGOCIACAO = "\nvocê (negociação)> "
 
 
-def conversar(responder: Responder, ler: Callable[[str], str] = input,
-              escrever: Callable[..., None] = print, esquecer: Callable[[], None] | None = None) -> int:
+def _ler_opcional(ler: Callable[[str], str], pergunta: str) -> str | None:
+    try:
+        return ler(pergunta).strip()
+    except (EOFError, KeyboardInterrupt):
+        return None
+
+
+def _parse_salario(texto: str) -> float | None:
+    limpo = texto.strip().replace("R$", "").replace(" ", "")
+    if not limpo:
+        return None
+    if "," in limpo:
+        limpo = limpo.replace(".", "").replace(",", ".")
+    elif limpo.count(".") == 1 and len(limpo.split(".")[1]) == 3:
+        limpo = limpo.replace(".", "")
+    try:
+        valor = float(limpo)
+        return valor if valor > 0 else None
+    except ValueError:
+        return None
+
+
+def _buscar_referencia(
+    consulta: ConsultaSalarial,
+    cargo: str,
+    uf: str,
+    salario_alvo: float | None,
+) -> ReferenciaSalarial | None:
+    achadas = consulta.buscar_ocupacao(cargo)
+    if not achadas:
+        return None
+    dados = consulta.consultar(achadas[0]["cbo_familia"], uf, salario_alvo)
+    return referencia_de_dados_salariais(dados)
+
+
+def criar_simulador_negociacao(
+    consulta: ConsultaSalarial,
+    negociador: NegociadorLLM,
+    avaliador: AvaliadorNegociacao,
+    memoria: MemoriaDaConversa | None = None,
+    sessao: str | None = None,
+    rastreador: Rastreador | None = None,
+) -> Callable[[Callable[[str], str], Callable[..., None]], None]:
+    """Cria o fluxo interativo do comando `/negociar` no terminal."""
+    grafo = construir_grafo_negociacao(negociador, avaliador, rastreador=rastreador)
+
+    def simular(ler: Callable[[str], str], escrever: Callable[..., None]) -> None:
+        lembranca = memoria.recuperar(sessao) if memoria and sessao else None
+        cargo_padrao = (lembranca.ocupacao or lembranca.cbo_familia_nome) if lembranca else None
+        uf_padrao = lembranca.uf if lembranca and lembranca.uf else "SP"
+
+        escrever("\n--- Simulação de Negociação Salarial ---")
+        escrever("Cenários: [1] Pedido de aumento/promoção  [2] Entrevista/proposta de nova vaga")
+        escolha = _ler_opcional(ler, "Escolha o cenário (1 ou 2, padrão 2): ")
+        if escolha is None:
+            return
+        cenario: CenarioNegociacao = "aumento_promocao" if escolha == "1" else "nova_vaga"
+
+        dica_cargo = f" [{cargo_padrao}]" if cargo_padrao else ""
+        cargo_in = _ler_opcional(ler, f"Cargo{dica_cargo}: ")
+        if cargo_in is None:
+            return
+        cargo = cargo_in or cargo_padrao or "Profissional de tecnologia"
+
+        uf_in = _ler_opcional(ler, f"UF [{uf_padrao}]: ")
+        if uf_in is None:
+            return
+        uf = (uf_in or uf_padrao).upper()
+
+        alvo_in = _ler_opcional(ler, "Salário alvo em R$ (opcional, Enter para pular): ")
+        if alvo_in is None:
+            return
+        salario_alvo = _parse_salario(alvo_in)
+        referencia = _buscar_referencia(consulta, cargo, uf, salario_alvo)
+
+        escrever(f"\nIniciando simulação para {cargo} ({uf}). Digite /encerrar a qualquer momento para ir ao feedback.")
+        config = {"configurable": {"thread_id": f"neg-{uuid.uuid4().hex[:10]}"}}
+        estado = grafo.invoke(
+            {
+                "cenario": cenario,
+                "cargo": cargo,
+                "uf": uf,
+                "referencia": referencia,
+                "salario_alvo": salario_alvo,
+            },
+            config=config,
+        )
+        ultima_exibida = ""
+        while "__interrupt__" in estado:
+            fala_recrutador = estado.get("ultima_resposta_recrutador", "")
+            if fala_recrutador and fala_recrutador != ultima_exibida:
+                escrever(f"\nrecrutador> {fala_recrutador}")
+                ultima_exibida = fala_recrutador
+            fala_usuaria = _ler_opcional(ler, PROMPT_NEGOCIACAO)
+            resposta_retomada = fala_usuaria if fala_usuaria is not None else "/encerrar"
+            if not resposta_retomada:
+                continue
+            estado = grafo.invoke(Command(resume=resposta_retomada), config=config)
+
+        fala_final = estado.get("ultima_resposta_recrutador", "")
+        if fala_final and fala_final != ultima_exibida:
+            escrever(f"\nrecrutador> {fala_final}")
+        escrever(f"\n--- Feedback da Simulação ---\n{estado['feedback']}")
+
+    return simular
+
+
+def conversar(
+    responder: Responder,
+    ler: Callable[[str], str] = input,
+    escrever: Callable[..., None] = print,
+    esquecer: Callable[[], None] | None = None,
+    negociar: Callable[[Callable[[str], str], Callable[..., None]], None] | None = None,
+) -> int:
     """Laço da conversa. Devolve 0 ao sair (por /sair, Ctrl+D ou Ctrl+C)."""
     mostrar_passos = False
     escrever(BOAS_VINDAS)
@@ -46,6 +174,12 @@ def conversar(responder: Responder, ler: Callable[[str], str] = input,
             if comando in ("/sair", "/exit", "/quit"):
                 escrever(DESPEDIDA)
                 return 0
+            if comando == "/negociar":
+                if negociar:
+                    negociar(ler, escrever)
+                else:
+                    escrever("Simulação de negociação indisponível neste modo.")
+                continue
             if comando == "/passos":
                 mostrar_passos = not mostrar_passos
                 escrever(f"Passo a passo {'ligado' if mostrar_passos else 'desligado'}.")
@@ -79,7 +213,15 @@ def main() -> None:
     print("Montando os agentes...")
     memoria = MemoriaEmProcesso()
     responder = montar(sessao=sessao, interface="chat", memoria=memoria)
-    raise SystemExit(conversar(responder, esquecer=lambda: memoria.esquecer(sessao)))
+    negociador, avaliador = negociacao_de_ambiente()
+    simular = criar_simulador_negociacao(
+        consulta=ConsultaRais(),
+        negociador=negociador,
+        avaliador=avaliador,
+        memoria=memoria,
+        sessao=sessao,
+    )
+    raise SystemExit(conversar(responder, esquecer=lambda: memoria.esquecer(sessao), negociar=simular))
 
 
 if __name__ == "__main__":
