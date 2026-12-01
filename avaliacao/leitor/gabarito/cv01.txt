@@ -1,0 +1,15 @@
+Larissa Andrade Furtado
+larissa.furtado@exemplo.com.br | (61) 99812-3047
+Quadra 104 Norte, Bloco C, Apto 302, Brasília - DF, CEP 70733-030
+Resumo
+Estudante de Engenharia Elétrica na UnB, 7º semestre, buscando estágio em sistemas de potência ou automação. Gosto de projetos práticos e de trabalhar em equipe.
+Formação
+Engenharia Elétrica, Universidade de Brasília (UnB), 2023 a 2028 (previsão)
+Projetos acadêmicos
+Equipe de competição Eletrocarro UnB: projeto do sistema de baterias e telemetria (2024 a 2026)
+Iniciação científica: previsão de demanda elétrica com séries temporais em Python
+Competências
+MATLAB, Simulink, Python, Arduino, AutoCAD Elétrico
+Inglês intermediário (B1), espanhol básico
+Atividades
+Monitora da disciplina Circuitos Elétricos 1 (2025)
