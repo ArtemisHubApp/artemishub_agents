@@ -210,7 +210,7 @@ def test_curriculo_e_aceito(curriculo):
     assert Montagem().enviar(corpo).status_code == 200
 
 
-def test_curriculo_ainda_nao_chega_ao_redator_nem_ao_log(caplog):
+def test_curriculo_nao_chega_ao_redator_nem_ao_log_em_outra_pergunta(caplog):
     montagem = Montagem()
     corpo = pedido(curriculo={"texto": "trecho-xyz-do-curriculo", "objetivo": "objetivo-xyz"})
     with caplog.at_level(logging.DEBUG):
