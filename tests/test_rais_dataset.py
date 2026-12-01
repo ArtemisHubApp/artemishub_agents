@@ -5,6 +5,7 @@ from src.rais_dataset import (
     ETAPAS,
     carregar_stem,
     codigo,
+    construir,
     numero,
     tratar_bloco,
 )
@@ -87,3 +88,31 @@ def test_destroca_reais_e_salarios_minimos_trocados():
     saida, contagem = rodar(bloco({}, {"Vl Rem Média Nom": "3.70", "Vl Rem Média (SM)": "5617.52"}))
     assert (saida["remuneracao_media"].iloc[1], saida["remuneracao_media_sm"].iloc[1]) == (5617.52, 3.70)
     assert contagem["remuneracao_reais_e_sm_destrocadas"] == 1
+
+
+def test_construir_aceita_cbo_personalizado_sem_data_raw(tmp_path):
+    arquivo = tmp_path / "RAIS_VINC_PUB_CENTRO_OESTE.COMT"
+    bloco({}, {"Tipo Vínculo - Código": "30"}).to_csv(arquivo, index=False, encoding="latin-1")
+
+    cbo_ocupacao = tmp_path / "cbo2002-ocupacao.csv"
+    cbo_ocupacao.write_text("CODIGO;TITULO\n212405;Analista de desenvolvimento de sistemas\n", encoding="latin-1")
+    cbo_familia = tmp_path / "cbo2002-familia.csv"
+    cbo_familia.write_text("CODIGO;TITULO\n2124;Analistas de tecnologia da informacao\n", encoding="latin-1")
+
+    saida_dir = tmp_path / "out"
+    destino, relatorio = construir(
+        arquivo,
+        2024,
+        saida_dir=saida_dir,
+        cbo_ocupacao=cbo_ocupacao,
+        cbo_familia=cbo_familia,
+    )
+
+    assert destino == saida_dir / "rais_stem_2024_centro_oeste.parquet"
+    assert destino.exists() and destino.with_suffix(".json").exists()
+    assert relatorio["ano"] == 2024
+    assert relatorio["regiao"] == "centro_oeste"
+    assert relatorio["linhas_finais"] == 1
+    df = pd.read_parquet(destino)
+    assert df["cbo_nome"].tolist() == ["Analista de desenvolvimento de sistemas"]
+    assert df["cbo_familia_nome"].tolist() == ["Analistas de tecnologia da informacao"]

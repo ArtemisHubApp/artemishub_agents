@@ -89,6 +89,45 @@ uv run dvc pull data/processed/rais_stem_2025_brasil.parquet.dvc data/processed/
 
 Para reproduzir as tabelas agregadas de 2025, execute `uv run python -m src.salarios gerar --ano 2025`. Nunca grave credenciais em `.dvc/config` nem as versione.
 
+### Pipelines locais com Airflow 3 (`dag_rais`)
+
+A pasta `pipelines/` isola o ambiente do **Apache Airflow 3.4.0** (Python 3.12, travado contra o constraints file oficial em `pipelines/pyproject.toml` e `pipelines/uv.lock`) para não misturar dependências do plano de dados no ambiente principal dos agentes. A `dag_rais` (`pipelines/dags/dag_rais.py`) é uma DAG fina que chama `src/rais_dataset.py`, `src/rais_brasil.py` e `src/salarios.py`, exercitando o parâmetro `ano`, *dynamic task mapping* por região e `Asset("artemis://rais/agregados")`.
+
+- **Pré-requisitos:** `uv` em macOS ou Linux; no Windows, rode dentro do **WSL2** (o Airflow não suporta Windows nativamente; suporte em Docker fica para issue futura).
+- **Offline e sem DagsHub nesta fase:** a `dag_rais` não baixa microdados (parte de entrada já em disco); os comandos abaixo usam dados sintéticos gerados localmente (sem dados pessoais reais e sem `dvc pull`/`dvc push`), gravando em `data/airflow_local/` (ignorado no Git) sem tocar em `data/agregados/`.
+- **Validação de saída (`validar_saida`):** a tarefa final consulta a família `2124` em `DF` (`src.salarios.consultar("2124", "DF", ...)`); ao executar a DAG com dados reais, esse recorte precisa existir na tabela gerada.
+
+```bash
+# 1. Instalar o ambiente isolado do Airflow (Python 3.12)
+uv sync --project pipelines --locked --dev
+
+# 2. Gerar entrada sintética local (6 regiões + tabelas CBO, >= 30 vínculos por recorte)
+PYTHONPATH=. uv run --project pipelines python -m pipelines.fixtures_rais
+
+# 3. Inicializar o SQLite local do Airflow e rodar a dag_rais pela CLI
+AIRFLOW_HOME="$PWD/.airflow" \
+AIRFLOW__CORE__DAGS_FOLDER="$PWD/pipelines/dags" \
+AIRFLOW__CORE__LOAD_EXAMPLES=False \
+PYTHONPATH="$PWD" \
+uv run --project pipelines airflow db migrate
+
+AIRFLOW_HOME="$PWD/.airflow" \
+AIRFLOW__CORE__DAGS_FOLDER="$PWD/pipelines/dags" \
+AIRFLOW__CORE__LOAD_EXAMPLES=False \
+PYTHONPATH="$PWD" \
+uv run --project pipelines airflow dags test dag_rais
+
+# 4. (Opcional) Abrir a interface web local em http://127.0.0.1:8080
+AIRFLOW_HOME="$PWD/.airflow" \
+AIRFLOW__CORE__DAGS_FOLDER="$PWD/pipelines/dags" \
+AIRFLOW__CORE__LOAD_EXAMPLES=False \
+PYTHONPATH="$PWD" \
+uv run --project pipelines airflow standalone
+
+# 5. Rodar os testes isolados das DAGs (sem afetar `uv run pytest` da raiz)
+uv run --directory pipelines pytest -q
+```
+
 O prompt da Análise mora só no Langfuse (`artemis/analise-resposta`, label `production`), nunca no repo. Por isso o LLM só é usado com as chaves do LLM e do Langfuse; sem elas, a Análise usa um rascunho padrão (sem LLM) e não há rastreio, e a demo roda mesmo assim. Detalhes, fluxo e o que aparece no Langfuse: [docs/multiagentes.md](docs/multiagentes.md).
 
 O teste do leitor de currículo com OCR de verdade precisa do Tesseract com o português (`brew install tesseract tesseract-lang` ou `apt install tesseract-ocr tesseract-ocr-por`); sem ele, o teste é pulado.
