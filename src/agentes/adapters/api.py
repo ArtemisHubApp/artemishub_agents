@@ -21,6 +21,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationErr
 from starlette.concurrency import run_in_threadpool
 
 from src.agentes.adapters.llm import RedatorPadrao, redator_de_ambiente
+from src.agentes.adapters.llm_curriculo import analista_de_ambiente
 from src.agentes.adapters.rag_pacote import BuscadorArtemisRag
 from src.agentes.adapters.rastreio import (
     AMBIENTES_DA_API,
@@ -30,9 +31,12 @@ from src.agentes.adapters.rastreio import (
     scores_do_resultado,
 )
 from src.agentes.adapters.salarios_rais import ConsultaRais
+from src.agentes.application.curriculo import AnalistaDeCurriculo, analisar_curriculo
 from src.agentes.application.grafo import TEMA_IGUALDADE, Estado, construir_grafo
 from src.agentes.application.portas import FonteIndisponivel, RastreadorNulo
 from src.agentes.demo import carregar_ambiente
+from src.agentes.domain.curriculo import pede_analise
+from src.agentes.domain.guardrail import verificar_entrada
 from src.agentes.domain.modelos import Lembranca
 from src.agentes.domain.resposta import cortar_resposta
 
@@ -86,15 +90,29 @@ class Pedido(_Contrato):
     lembranca: _Lembranca | None
     nome: Annotated[Texto, Field(max_length=80)] | None = None  # ainda não usado
     usuaria_ref: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")] | None = None
-    curriculo: _Curriculo | None = None  # validado, ainda não usado: não vai ao grafo, ao LLM nem ao Langfuse
+    curriculo: _Curriculo | None = None  # só usado em pergunta sobre ele; nunca entra no grafo nem no Langfuse
 
 
-Responder = Callable[[Pedido], tuple[Estado, str | None]]
+Responder = Callable[[Pedido], "tuple[Estado, str | None] | dict[str, Any]"]
 
 
-def responder_com_grafo(grafo: Any, rastreador: LangfuseRastreador | RastreadorNulo,
-                        contexto: dict[str, str]) -> Responder:
-    def responder(pedido: Pedido) -> tuple[Estado, str | None]:
+def _resposta_do_curriculo(pedido: Pedido, analista: AnalistaDeCurriculo | None,
+                           rastreador: LangfuseRastreador | RastreadorNulo) -> dict[str, Any] | None:
+    """None quando a pergunta não é sobre o currículo (ou é barrada pelo guardrail): segue pelo grafo."""
+    curriculo = pedido.curriculo
+    if not curriculo or verificar_entrada(pedido.pergunta) or not pede_analise(pedido.pergunta):
+        return None
+    analise = analisar_curriculo(analista, rastreador, pedido.pergunta, curriculo.texto, curriculo.objetivo)
+    return {"resposta": cortar_resposta(_limpo(analise.texto), MAX_RESPOSTA), "aprovada": analise.aprovada,
+            "bloqueada": False, "fora_de_escopo": False, "lembranca": None, "trace_id": None,
+            "passos": [analise.passo]}
+
+
+def responder_com_grafo(grafo: Any, rastreador: LangfuseRastreador | RastreadorNulo, contexto: dict[str, str],
+                        analista: AnalistaDeCurriculo | None = None) -> Responder:
+    def responder(pedido: Pedido) -> tuple[Estado, str | None] | dict[str, Any]:
+        if (pronta := _resposta_do_curriculo(pedido, analista, rastreador)) is not None:
+            return pronta
         lembranca = None
         if pedido.lembranca:
             campos = pedido.lembranca.model_dump()
@@ -164,8 +182,8 @@ def criar_app(responder: Responder, token: str, *, saude: dict[str, bool], max_s
             except ValidationError:
                 raise HTTPException(422, "pedido inválido") from None
             try:
-                estado, trace_id = await run_in_threadpool(responder, pedido)
-                return _resposta(estado, trace_id)
+                resultado = await run_in_threadpool(responder, pedido)
+                return resultado if isinstance(resultado, dict) else _resposta(*resultado)
             except Exception as erro:  # a mensagem pode citar a pergunta: só o tipo vai para o log
                 log.error("Falha ao responder: %s", type(erro).__name__)
                 raise HTTPException(500, "erro interno") from None
@@ -205,7 +223,8 @@ def montar_app() -> FastAPI:
     }
     rastreio = isinstance(rastreador, LangfuseRastreador)
     saude = {"rag": _rag_responde(buscador), "llm": usa_llm, "rastreio": rastreio}
-    return criar_app(responder_com_grafo(grafo, rastreador, contexto), token, saude=saude,
+    analista = analista_de_ambiente(timeout=LLM_LIMITE_S)
+    return criar_app(responder_com_grafo(grafo, rastreador, contexto, analista), token, saude=saude,
                      ao_desligar=rastreador.cliente.flush if rastreio else None)
 
 
