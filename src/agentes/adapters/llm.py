@@ -68,7 +68,7 @@ def prompt_template(prompt: Any) -> ChatPromptTemplate:
     return ChatPromptTemplate(prompt.get_langchain_prompt(), metadata={"langfuse_prompt": prompt})
 
 
-def redator_de_ambiente() -> RedatorLLM | RedatorPadrao:
+def redator_de_ambiente(timeout: float = 60, tentativas_extras: int = 1) -> RedatorLLM | RedatorPadrao:
     """LLM só com `LLM_API_KEY`/`LLM_MODEL` e com o Langfuse configurado (de onde vem o prompt)."""
     chave, modelo = os.getenv("LLM_API_KEY"), os.getenv("LLM_MODEL")
     langfuse = os.getenv("LANGFUSE_PUBLIC_KEY") and os.getenv("LANGFUSE_SECRET_KEY")
@@ -77,6 +77,6 @@ def redator_de_ambiente() -> RedatorLLM | RedatorPadrao:
     from langchain_openai import ChatOpenAI  # só importa quando o LLM vai ser usado
     from langfuse import get_client
 
-    llm = ChatOpenAI(model=modelo, api_key=chave, base_url=os.getenv("LLM_BASE_URL"), temperature=0, timeout=60,
-                     max_retries=1)
+    llm = ChatOpenAI(model=modelo, api_key=chave, base_url=os.getenv("LLM_BASE_URL"), temperature=0, timeout=timeout,
+                     max_retries=tentativas_extras)
     return RedatorLLM(llm, PromptLangfuse(get_client()))

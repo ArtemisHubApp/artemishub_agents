@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ArtemisHubApp/artemishub_backend/contratos/leitor.v1.schema.json",
+  "title": "Resposta do leitor de currículo, v1",
+  "description": "Cópia do contrato do backend (plano do currículo, Task 2). POST /v1/ler com o corpo = bytes do arquivo, Content-Type application/pdf, image/jpeg ou image/png, e Authorization: Bearer. 200 devolve $defs/leitura; 422 quando o arquivo é ilegível. Mudança incompatível só em v2.",
+  "$ref": "#/$defs/leitura",
+  "$defs": {
+    "categoria": {
+      "enum": ["email", "telefone", "cpf", "cep", "nome", "endereco"]
+    },
+    "trecho": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["categoria", "texto"],
+      "properties": {
+        "categoria": { "$ref": "#/$defs/categoria" },
+        "texto": { "type": "string", "minLength": 1, "maxLength": 300 }
+      }
+    },
+    "leitura": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["texto", "origem", "modelo", "trechos"],
+      "properties": {
+        "texto": { "type": "string", "minLength": 1, "maxLength": 30000 },
+        "origem": { "enum": ["pdf_texto", "pdf_escaneado", "foto"] },
+        "modelo": { "type": "string", "maxLength": 100 },
+        "trechos": { "type": "array", "maxItems": 50, "items": { "$ref": "#/$defs/trecho" } }
+      }
+    }
+  }
+}

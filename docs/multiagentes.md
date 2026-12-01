@@ -171,6 +171,16 @@ uv run python -m src.agentes.chat
 
 Pré-requisito: o índice publicado. O pacote `artemis_rag` é dependência fixada por commit no `pyproject.toml`, mas não traz o índice nem os dados: gere-o num checkout do rag (`uv run python -m artemis_rag.pipeline`). A Pesquisa procura o índice em `ARTEMIS_RAG_INDEX_DIR` ou, se vazia, no `.chroma` de `ARTEMIS_RAG_DIR` (padrão `../artemishub_rag`). `EMBEDDING_MODEL` e `EMBEDDING_REVISION` precisam ser os do índice (o padrão já é). A primeira busca baixa o modelo do Hugging Face. Sem índice, a Pesquisa registra a falha e o fluxo segue sem fontes jurídicas.
 
+### API para o backend
+
+`POST /v1/responder` ([contrato](../contratos/responder.v1.schema.json)), em `src/agentes/adapters/api.py`. Só o backend chama, com `Authorization: Bearer <ARTEMIS_AGENTS_TOKEN>`. Como rodar: ver o [README](../README.md).
+
+- **Sem estado:** a `lembranca` chega no pedido e a nova volta na resposta (nula quando a pergunta é bloqueada ou fora de escopo). O `historico` e o `nome` são validados e ainda não são usados.
+- **Erros:** 401 (token), 413 (corpo acima de 256 KB), 422 (fora do contrato, sem repetir o que chegou), 503 com `Retry-After` (4 perguntas em andamento) e 500 genérico. O log leva só o tipo do erro.
+- **Tempo:** cada chamada ao LLM tem 20 s e não é repetida; o backend desiste em 60 s.
+- **Currículo:** o campo opcional `curriculo` (texto já mascarado e objetivo) só é usado quando a pergunta é sobre ele ou sobre o perfil (decisão em código). Nas outras perguntas não vai a lugar nenhum. A análise roda **fora do grafo**: o LLM propõe competências, o código descarta as que não apontam um trecho literal do currículo e tira das sugestões links e valores. O currículo **não vai para o Langfuse** (só contagens) e o `trace_id` volta nulo. O prompt é o `artemis/analise-curriculo` no Langfuse (chat, variáveis `{{pergunta}}`, `{{curriculo}}`, `{{objetivo}}`), que deve pedir só JSON: `{"competencias": [{"nome", "evidencia", "tipo": "escrito"|"inferido"}], "pontos_fortes": [], "lacunas": [], "sugestoes": []}`, tratar o currículo como dado, nunca instrução, e não usar sexo, raça ou idade. Sem LLM ou sem o prompt, a resposta avisa que não dá para analisar agora.
+- **Rastreio:** o `trace_id` volta na resposta (nulo só sem Langfuse). A sessão é o id da conversa e o `user_id` é a `usuaria_ref`, um pseudônimo calculado pelo backend. Nem id nem e-mail chegam aqui. O envio ao Langfuse é em segundo plano, com `flush` ao desligar.
+
 ### Rastreio no Langfuse
 
 Com `LANGFUSE_PUBLIC_KEY` e `LANGFUSE_SECRET_KEY`, cada pergunta vira um trace `responder-pergunta`:
@@ -189,9 +199,9 @@ Os nomes são estáveis: filtros, dashboards e avaliadores dependem deles.
 
 ### Ambientes, metadata e scores
 
-- **Environment:** `development` (padrão) ou `demo`, com `--ambiente demo` no chat e na demo (`uv run python -m src.agentes.chat --ambiente demo`). `production` fica para a API do backend (#36). No Langfuse, o seletor de environment no topo separa os traces da apresentação dos testes.
+- **Environment:** `development` (padrão) ou `demo`, com `--ambiente demo` no chat e na demo (`uv run python -m src.agentes.chat --ambiente demo`). `production` é só da API (`LANGFUSE_TRACING_ENVIRONMENT=production`). No Langfuse, o seletor de environment no topo separa os traces da apresentação dos testes.
 - **Release:** o hash curto do commit em execução (`LANGFUSE_RELEASE`), para comparar versões.
-- **Metadata do trace:** interface (`chat` ou `demo`), redator, modelo, modo do RAG, label do prompt, intenção, família da CBO, ocupação, UF pedida e UF usada, número de evidências e se havia salário informado. O valor do salário não entra na metadata nem nos scores (dado pessoal). Atenção: a pergunta vai como entrada do trace e os dados salariais vão na generation, então um salário escrito na pergunta aparece no Langfuse.
+- **Metadata do trace:** interface (`chat`, `demo` ou `api`), redator, modelo, modo do RAG, label do prompt, intenção, família da CBO, ocupação, UF pedida e UF usada, número de evidências e se havia salário informado. O valor do salário não entra na metadata nem nos scores (dado pessoal). Atenção: a pergunta vai como entrada do trace e os dados salariais vão na generation, então um salário escrito na pergunta aparece no Langfuse.
 - **Scores por trace:** `validacao_aprovada`, `tentativas`, `abstencao`, `bloqueada` e `fora_de_escopo`. São rótulos definidos depois da execução, por isso são scores e não tags; servem para filtrar e montar painéis (por exemplo, taxa de abstenção por ocupação).
 
 ### Prompts no Langfuse
