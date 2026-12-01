@@ -66,14 +66,50 @@ def test_dag_rais_define_ordem_param_ano_mapping_e_asset():
 def test_dag_rais_falha_quando_entrada_vazia_ou_incompleta(tmp_path):
     from pipelines.dags.dag_rais import descobrir_regioes
 
-    with pytest.raises(FileNotFoundError):
-        descobrir_regioes(str(tmp_path))
+    inexistente = tmp_path / "nao_existe"
+    with pytest.raises(FileNotFoundError, match="não encontrado"):
+        descobrir_regioes(str(inexistente))
 
-    # Cria apenas parte das regiões e CBO: ainda deve falhar indicando as faltantes
-    gerar_entrada_sintetica(tmp_path)
-    (tmp_path / "RAIS_VINC_PUB_SUL.COMT").unlink()
+    vazia = tmp_path / "vazia"
+    vazia.mkdir()
+    with pytest.raises(FileNotFoundError) as exc_vazia:
+        descobrir_regioes(str(vazia))
+    mensagem_vazia = str(exc_vazia.value)
+    assert CBO_OCUPACAO_NOME in mensagem_vazia
+    assert CBO_FAMILIA_NOME in mensagem_vazia
+    for regiao in REGIOES:
+        assert regiao in mensagem_vazia
+
+    # Falta um CSV de CBO
+    sem_cbo = tmp_path / "sem_cbo"
+    gerar_entrada_sintetica(sem_cbo)
+    (sem_cbo / CBO_OCUPACAO_NOME).unlink()
+    with pytest.raises(FileNotFoundError, match=CBO_OCUPACAO_NOME):
+        descobrir_regioes(str(sem_cbo))
+
+    # Falta uma região
+    sem_sul = tmp_path / "sem_sul"
+    gerar_entrada_sintetica(sem_sul)
+    (sem_sul / "RAIS_VINC_PUB_SUL.COMT").unlink()
     with pytest.raises(FileNotFoundError, match="sul"):
-        descobrir_regioes(str(tmp_path))
+        descobrir_regioes(str(sem_sul))
+
+
+def test_resolver_caminho_ancora_na_raiz_independente_do_cwd(tmp_path, monkeypatch):
+    from pipelines.dags.dag_rais import _resolver_caminho
+
+    esperado = REPO_ROOT / "data" / "airflow_local" / "entrada"
+    monkeypatch.chdir(REPO_ROOT)
+    assert _resolver_caminho("data/airflow_local/entrada") == esperado
+
+    monkeypatch.chdir(REPO_ROOT / "pipelines")
+    assert _resolver_caminho("data/airflow_local/entrada") == esperado
+    assert _resolver_caminho(str(tmp_path)) == tmp_path
+
+
+def test_dag_rais_nao_depende_do_modulo_de_fixtures():
+    codigo = (DAGS_DIR / "dag_rais.py").read_text(encoding="utf-8")
+    assert "fixtures_rais" not in codigo
 
 
 def test_dag_rais_executa_ponta_a_ponta_com_ano_parametrizado_e_n_minimo_30(tmp_path):

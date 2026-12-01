@@ -5,7 +5,7 @@ com volume mínimo por recorte (>= 30 vínculos por sexo) compatível com `N_MIN
 em `src.salarios`.
 
 Uso:
-    uv run --directory pipelines python -m pipelines.fixtures_rais --destino data/airflow_local/entrada
+    PYTHONPATH=. uv run --project pipelines python -m pipelines.fixtures_rais --destino data/airflow_local/entrada
 """
 
 from __future__ import annotations
@@ -16,12 +16,12 @@ from pathlib import Path
 import pandas as pd
 
 from src.rais_brasil import REGIOES
-from src.rais_dataset import COLUNAS
+from src.rais_dataset import CBO_FAMILIA, CBO_OCUPACAO, COLUNAS
 from src.salarios import N_MINIMO
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-CBO_OCUPACAO_NOME = "cbo2002-ocupacao.csv"
-CBO_FAMILIA_NOME = "cbo2002-familia.csv"
+CBO_OCUPACAO_NOME = CBO_OCUPACAO.name
+CBO_FAMILIA_NOME = CBO_FAMILIA.name
 
 MUNICIPIO_POR_REGIAO: dict[str, str] = {
     "norte": "130260",        # Manaus - AM

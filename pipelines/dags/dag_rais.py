@@ -14,13 +14,14 @@ from typing import Any
 
 from airflow.sdk import Asset, Param, dag, task
 
-from pipelines.fixtures_rais import CBO_FAMILIA_NOME, CBO_OCUPACAO_NOME
 from src.rais_brasil import REGIOES, juntar
-from src.rais_dataset import construir
+from src.rais_dataset import CBO_FAMILIA, CBO_OCUPACAO, construir
 from src.salarios import carregar_tabela, consultar, gerar
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 ASSET_RAIS_AGREGADOS = Asset("artemis://rais/agregados")
+CBO_OCUPACAO_NOME = CBO_OCUPACAO.name
+CBO_FAMILIA_NOME = CBO_FAMILIA.name
 
 
 def _resolver_caminho(caminho: str) -> Path:
