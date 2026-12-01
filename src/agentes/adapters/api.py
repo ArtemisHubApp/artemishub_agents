@@ -34,6 +34,7 @@ from src.agentes.application.grafo import TEMA_IGUALDADE, Estado, construir_graf
 from src.agentes.application.portas import FonteIndisponivel, RastreadorNulo
 from src.agentes.demo import carregar_ambiente
 from src.agentes.domain.modelos import Lembranca
+from src.agentes.domain.resposta import cortar_resposta
 
 MAX_CORPO = 256 * 1024
 MAX_RESPOSTA = 20_000
@@ -105,7 +106,7 @@ def _limpo(texto: str) -> str:
 
 def _resposta(estado: Estado, trace_id: str | None) -> dict[str, Any]:
     scores = {nome: valor for nome, valor, _ in scores_do_resultado(estado)}
-    texto = _limpo(estado["resposta_final"])[:MAX_RESPOSTA]
+    texto = cortar_resposta(_limpo(estado["resposta_final"]), MAX_RESPOSTA)
     if not texto.strip():
         raise ValueError("resposta vazia")
     lembranca = estado.get("lembranca_nova")

@@ -190,3 +190,13 @@ def test_ao_desligar_e_chamado():
     with app_com(lambda p: None, ao_desligar=lambda: chamadas.append(1)):
         assert chamadas == []
     assert chamadas == [1]
+
+
+def test_corte_mantem_limites_e_fontes():
+    final = "\n\n**Limites dos dados**\n- só emprego formal\n\n**Fontes**\n- FONTE 1: Lei 14.611/2023"
+
+    def longo(_):
+        return {"resposta_final": "corpo " * 5_000 + final, "passos": []}, None
+
+    resposta = app_com(longo).post("/v1/responder", json=pedido(), headers=AUTORIZACAO).json()["resposta"]
+    assert len(resposta) <= 20_000 and resposta.startswith("corpo ") and resposta.endswith("…" + final)
