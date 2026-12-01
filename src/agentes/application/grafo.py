@@ -22,7 +22,16 @@ from src.agentes.application.portas import (
     Redator,
 )
 from src.agentes.domain.guardrail import verificar_entrada
-from src.agentes.domain.intencao import extrair_salario, extrair_uf, grupos_de_ocupacao, interpretar, termo_de_ocupacao
+from src.agentes.domain.intencao import (
+    compara_pagamento,
+    conceitos_da_comparacao,
+    extrair_salario,
+    extrair_uf,
+    grupos_de_ocupacao,
+    interpretar,
+    nome_cobre,
+    termo_de_ocupacao,
+)
 from src.agentes.domain.modelos import (
     DadosSalariais,
     Evidencia,
@@ -86,6 +95,9 @@ def construir_grafo(
             achadas = (consulta.buscar_ocupacao_por_grupos(grupos_ocupacao) if grupos_ocupacao
                        else consulta.buscar_ocupacao(termo))
         herdados: list[str] = []
+        if compara_pagamento(pergunta) and not intencao.salario:
+            achadas = _ocupacoes_citadas(pergunta)
+            intencao = Intencao(bool(achadas), True)  # a lei sempre; os números só com ocupação reconhecida
         # "e no DF?": sem tema próprio, mas com lugar ou ocupação, continua o assunto da pergunta anterior
         if intencao.fora_de_escopo and lembranca and (uf or achadas):
             intencao = Intencao(lembranca.salario, lembranca.direitos)
@@ -108,6 +120,14 @@ def construir_grafo(
         if herdados:
             passo += f" ({', '.join(herdados)} {'lembradas' if len(herdados) > 1 else 'lembrada'} da conversa)"
         return {"bloqueio": None, "intencao": intencao, "parametros": parametros, "tentativas": 0, "passos": [passo]}
+
+    def _ocupacoes_citadas(pergunta: str) -> list[dict[str, str]]:
+        """Ocupações cujo nome cobre tudo o que sobra da pergunta; na dúvida, nenhuma."""
+        conceitos = conceitos_da_comparacao(pergunta)
+        if not conceitos:
+            return []
+        candidatas = consulta.buscar_ocupacao_por_grupos(conceitos)
+        return [c for c in candidatas if nome_cobre(c["cbo_nome"], conceitos)]
 
     def rotear_entrada(estado: Estado) -> str | list[str]:
         intencao = estado.get("intencao")

@@ -1,8 +1,12 @@
 """Grafo de ponta a ponta com dublês: sem LLM, sem RAG e sem Langfuse."""
 
-from src.agentes.application.grafo import construir_grafo, responder
+import pytest
+
+from src.agentes.adapters.salarios_rais import ConsultaRais
+from src.agentes.application.grafo import TEMA_IGUALDADE, construir_grafo, responder
 from src.agentes.application.portas import FonteIndisponivel
 from src.agentes.domain.guardrail import MSG_INJECAO
+from src.agentes.domain.modelos import Intencao
 from src.agentes.domain.rascunho import rascunho_padrao
 from src.agentes.domain.resposta import MSG_FORA_DE_ESCOPO
 from tests.agentes.test_dominio import DADOS, EVIDENCIAS, PERGUNTA_DEMO
@@ -141,3 +145,34 @@ def test_orquestrador_guarda_o_nome_da_ocupacao_encontrada():
     estado, *_ = _rodar(PERGUNTA_DEMO)
     assert estado["parametros"].ocupacao == "Analista de desenvolvimento de sistemas"
     assert "Analista de desenvolvimento de sistemas" in estado["passos"][0]
+
+
+def test_pagar_menos_na_mesma_funcao_consulta_o_rag_e_nao_a_rais():
+    pergunta = "Posso ganhar menos que um colega homem na mesma função?"
+    estado, buscador, consulta, _ = _rodar(pergunta)
+    assert buscador.chamadas == [(pergunta, 5)] and consulta.consultas == []
+    assert estado["parametros"].cbo_familia is None
+
+
+def test_comparacao_com_ocupacao_citada_traz_a_lei_e_os_numeros():
+    estado, buscador, consulta, _ = _rodar("Uma analista de sistemas no DF pode ganhar menos que um colega homem?")
+    assert estado["intencao"] == Intencao(True, True)
+    assert consulta.consultas == [("2124", "DF", None)] and buscador.chamadas == [(TEMA_IGUALDADE, 5)]
+
+
+def test_comparacao_com_ocupacao_que_so_bate_em_parte_nao_traz_numeros():
+    estado, _, consulta, _ = _rodar("Uma analista de marketing pode ganhar menos que um colega homem?")
+    assert estado["intencao"] == Intencao(False, True) and consulta.consultas == []
+
+
+@pytest.mark.parametrize("pergunta, com_numeros", [
+    ("Uma engenheira civil pode ganhar menos que um colega homem?", True),
+    ("Uma cientista de dados pode ganhar menos que um homem na mesma função?", True),
+    ("Posso ganhar menos que um colega homem na mesma função?", False),
+    ("Uma empresa pode pagar menos para mulheres na mesma função?", False),
+    ("É legal a chefia pagar menos para quem acabou de voltar da licença?", False),
+])
+def test_comparacao_com_o_catalogo_real_de_ocupacoes(pergunta, com_numeros):
+    estado = responder(construir_grafo(BuscadorFake(), ConsultaRais(), RedatorFake()), pergunta)
+    assert estado["intencao"] == Intencao(com_numeros, True)
+    assert (estado.get("dados_salariais") is not None) is com_numeros
