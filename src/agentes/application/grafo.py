@@ -81,12 +81,10 @@ def construir_grafo(
             lembranca = memoria.recuperar(sessao)
         intencao, uf, termo = interpretar(pergunta), extrair_uf(pergunta), termo_de_ocupacao(pergunta)
         grupos_ocupacao = grupos_de_ocupacao(pergunta)
+        achadas = []
         if termo and (intencao.salario or lembranca):
-            buscar_por_grupos = getattr(consulta, "buscar_ocupacao_por_grupos", None)
-            achadas = (buscar_por_grupos(grupos_ocupacao) if callable(buscar_por_grupos) and grupos_ocupacao
+            achadas = (consulta.buscar_ocupacao_por_grupos(grupos_ocupacao) if grupos_ocupacao
                        else consulta.buscar_ocupacao(termo))
-        else:
-            achadas = []
         herdados: list[str] = []
         # "e no DF?": sem tema próprio, mas com lugar ou ocupação, continua o assunto da pergunta anterior
         if intencao.fora_de_escopo and lembranca and (uf or achadas):

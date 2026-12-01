@@ -192,3 +192,21 @@ def test_redator_de_ambiente_aceita_tempo_e_tentativas(monkeypatch):
         monkeypatch.setenv(nome, "falso")
     redator_de_ambiente(timeout=20, tentativas_extras=0)
     assert criado["timeout"] == 20 and criado["max_retries"] == 0
+
+
+@pytest.mark.parametrize("pergunta, familia", [
+    ("Quanto ganha uma engenheira?", "2142"),
+    ("Quanto ganha uma engenheira de produção?", "2142"),
+    ("Quanto ganha uma engenheira de software?", "2142"),
+])
+def test_engenheira_nao_vira_bioengenheira(pergunta, familia):
+    from src.agentes.domain.intencao import grupos_de_ocupacao
+
+    assert ConsultaRais().buscar_ocupacao_por_grupos(grupos_de_ocupacao(pergunta))[0]["cbo_familia"] == familia
+
+
+def test_gerente_de_ti_nao_vira_estatistica():
+    from src.agentes.domain.intencao import grupos_de_ocupacao
+
+    achadas = ConsultaRais().buscar_ocupacao_por_grupos(grupos_de_ocupacao("Quanto ganha uma gerente de TI?"))
+    assert achadas[0]["cbo_nome"].startswith("Gerente")

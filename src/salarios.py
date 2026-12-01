@@ -121,6 +121,9 @@ def buscar_ocupacao(termo, ocupacoes=None, limite=5):
     return buscar_ocupacao_por_grupos(grupos, ocupacoes, limite)
 
 
+TAMANHO_PARA_CASAR_PELO_INICIO = 4
+
+
 def _normalizar_grupos(grupos):
     normalizados, vistos = [], set()
     for grupo in grupos:
@@ -136,15 +139,23 @@ def _normalizar_grupos(grupos):
     return tuple(normalizados)
 
 
+def _casa(forma, palavra):
+    """A palavra inteira ou, em formas de 4+ letras, o início dela ("quimica" em "quimicas").
+
+    Pedaço no meio não conta ("engenheiro" em "bioengenheiro"), e sigla curta só vale inteira ("ti").
+    """
+    return palavra == forma or (len(forma) >= TAMANHO_PARA_CASAR_PELO_INICIO and palavra.startswith(forma))
+
+
 def _pontuar_ocupacao(nome, grupos):
     """Retorna cobertura de grupos, precisão do título e excesso de termos substantivos."""
     tokens = set(re.findall(r"[a-z0-9]+", _normalizar(nome)))
     substantivos = tokens - PALAVRAS_VAZIAS
     grupos = _normalizar_grupos(grupos)
-    cobertura = sum(any(forma in token for forma in grupo for token in substantivos) for grupo in grupos)
+    cobertura = sum(any(_casa(forma, token) for forma in grupo for token in substantivos) for grupo in grupos)
     cobertos = {
         token for token in substantivos
-        if any(forma in token for grupo in grupos for forma in grupo)
+        if any(_casa(forma, token) for grupo in grupos for forma in grupo)
     }
     precisao = len(cobertos) / len(substantivos) if substantivos else 0.0
     excesso = len(substantivos - cobertos)

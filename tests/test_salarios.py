@@ -170,3 +170,27 @@ def test_variantes_da_mesma_palavra_contam_como_um_grupo():
     assert cobertura == 2
     assert precisao == 1.0
     assert excesso == 0
+
+
+# Pedaço de palavra não é a palavra: "engenheiro" dentro de "bioengenheiro", "ti" dentro de "estatístico".
+
+def test_palavra_nao_casa_no_meio_de_outra():
+    ocupacoes = pd.DataFrame([
+        _ocupacao("201105", "Bioengenheiro", "2011", 900),
+        _ocupacao("214205", "Engenheiro civil", "2142", 10),
+        _ocupacao("211205", "Estatístico", "2112", 900),
+    ])
+
+    assert _buscar_por_grupos((("engenheira", "engenheiro"),), ocupacoes)[0]["cbo_familia"] == "2142"
+    assert _buscar_por_grupos((("ti",),), ocupacoes) == []
+
+
+def test_palavra_longa_casa_pelo_inicio_e_sigla_curta_so_inteira():
+    ocupacoes = pd.DataFrame([
+        _ocupacao("311105", "Técnico em análises físico-químicas", "3111", 1),
+        _ocupacao("142505", "Gerente de TI", "1425", 1),
+        _ocupacao("999999", "Gerente de tinturaria", "9999", 900),
+    ])
+
+    assert _buscar_por_grupos((("quimica",),), ocupacoes)[0]["cbo_familia"] == "3111"
+    assert _buscar_por_grupos((("gerente",), ("ti",)), ocupacoes)[0]["cbo_familia"] == "1425"
