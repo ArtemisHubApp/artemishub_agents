@@ -67,8 +67,10 @@ uv sync --dev
 cp .env.example .env                 # LLM (Gemini) e Langfuse; opcionais
 uv run pytest -q                     # testes, sem LLM, RAG nem Langfuse
 uv run python -m src.agentes.demo    # protótipo multiagente com a pergunta da demonstração
-uv run python -m src.agentes.chat    # conversa com os agentes pelo terminal (/passos, /esquecer, /ajuda, /sair)
+uv run python -m src.agentes.chat    # conversa com os agentes pelo terminal (/negociar, /passos, /esquecer, /ajuda, /sair)
 ```
+
+Os prompts da Análise (`artemis/analise-resposta`) e da simulação de negociação (`artemis/negociacao-recrutador` e `artemis/negociacao-feedback`, label `production`) moram só no Langfuse, nunca no repositório; sem as chaves configuradas, os agentes usam fallbacks determinísticos locais.
 
 ### Baixar os dados da RAIS
 
