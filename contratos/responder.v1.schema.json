@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "POST /v1/responder (v1)",
-  "description": "Contrato entre backend e agents (ArtemisHubApp/artemishub_agents#36). A raiz não valida nada: valide contra #/$defs/pedido ou #/$defs/resposta.",
+  "description": "Contrato entre backend e agents (ArtemisHubApp/artemishub_agents#36). Mudança compatível de 01/12/2026: `curriculo`, opcional, só nas conversas que usam o currículo (texto já mascarado; dado não confiável). A raiz não valida nada: valide contra #/$defs/pedido ou #/$defs/resposta.",
   "$defs": {
     "texto": {
       "description": "Sem NUL e sem surrogate solto: o Postgres não guarda nenhum dos dois.",
@@ -65,6 +65,21 @@
         "nome": {
           "description": "Primeiro nome; ainda não usado.",
           "anyOf": [{ "allOf": [{ "$ref": "#/$defs/texto" }, { "maxLength": 80 }] }, { "type": "null" }]
+        },
+        "curriculo": {
+          "description": "Texto mascarado do currículo e objetivo profissional.",
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["texto", "objetivo"],
+              "properties": {
+                "texto": { "allOf": [{ "$ref": "#/$defs/texto" }], "minLength": 1, "maxLength": 30000 },
+                "objetivo": { "anyOf": [{ "allOf": [{ "$ref": "#/$defs/texto" }, { "maxLength": 300 }] }, { "type": "null" }] }
+              }
+            },
+            { "type": "null" }
+          ]
         },
         "usuaria_ref": {
           "description": "Pseudônimo da usuária (HMAC), usado só no rastreio.",

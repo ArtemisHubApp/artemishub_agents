@@ -178,6 +178,7 @@ Pré-requisito: o índice publicado. O pacote `artemis_rag` é dependência fixa
 - **Sem estado:** a `lembranca` chega no pedido e a nova volta na resposta (nula quando a pergunta é bloqueada ou fora de escopo). O `historico` e o `nome` são validados e ainda não são usados.
 - **Erros:** 401 (token), 413 (corpo acima de 256 KB), 422 (fora do contrato, sem repetir o que chegou), 503 com `Retry-After` (4 perguntas em andamento) e 500 genérico. O log leva só o tipo do erro.
 - **Tempo:** cada chamada ao LLM tem 20 s e não é repetida; o backend desiste em 60 s.
+- **Currículo:** o campo opcional `curriculo` (texto já mascarado e objetivo) é aceito e validado, mas **ainda não é usado** na resposta nem enviado ao LLM ou ao Langfuse. Usar é a #10, com os testes de injeção da #21.
 - **Rastreio:** o `trace_id` volta na resposta (nulo só sem Langfuse). A sessão é o id da conversa e o `user_id` é a `usuaria_ref`, um pseudônimo calculado pelo backend. Nem id nem e-mail chegam aqui. O envio ao Langfuse é em segundo plano, com `flush` ao desligar.
 
 ### Rastreio no Langfuse
