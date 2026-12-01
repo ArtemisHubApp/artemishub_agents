@@ -186,6 +186,7 @@ def test_adaptador_usa_o_prompt_do_langfuse_e_o_cliente_sem_rastreio():
     cliente = _ClienteOpenAI()
     saida = AnalistaLLM(cliente, "modelo-x", _Fonte()).analisar("p", CURRICULO, None)
     assert saida == '{"competencias": []}'
+    assert cliente.chamadas[0]["response_format"] == {"type": "json_object"}
     assert cliente.chamadas[0]["model"] == "modelo-x" and cliente.chamadas[0]["messages"][1]["content"] == CURRICULO
 
 
@@ -200,3 +201,27 @@ def test_sem_chaves_nao_ha_analista(monkeypatch):
     for nome in ("LLM_API_KEY", "LLM_MODEL", "LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY"):
         monkeypatch.delenv(nome, raising=False)
     assert analista_de_ambiente(timeout=1) is None
+
+
+class Instavel(AnalistaFake):
+    def analisar(self, pergunta, curriculo, objetivo):
+        valida = super().analisar(pergunta, curriculo, objetivo)
+        return valida[:-1] + " O}" if len(self.pedidos) == 1 else valida
+
+
+def test_saida_fora_do_formato_ganha_mais_uma_tentativa():
+    analista = Instavel()
+    corpo = enviar(montar(analista)[0], "Analise meu currículo")
+    assert corpo["aprovada"] and len(analista.pedidos) == 2
+
+
+def test_so_tenta_duas_vezes():
+    analista = AnalistaFake("lixo")
+    enviar(montar(analista)[0], "Analise meu currículo")
+    assert len(analista.pedidos) == 2
+
+
+def test_sem_llm_nao_insiste():
+    analista = AnalistaFake(erro=AnaliseIndisponivel("x"))
+    enviar(montar(analista)[0], "Analise meu currículo")
+    assert len(analista.pedidos) == 1

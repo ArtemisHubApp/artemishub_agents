@@ -27,7 +27,9 @@ class AnalistaLLM:
             mensagens = self._prompts.obter().compile(
                 pergunta=pergunta, curriculo=curriculo, objetivo=objetivo or "não informado"
             )
-            resposta = self._cliente.chat.completions.create(model=self._modelo, messages=mensagens, temperature=0)
+            resposta = self._cliente.chat.completions.create(
+                model=self._modelo, messages=mensagens, temperature=0, response_format={"type": "json_object"}
+            )
             return resposta.choices[0].message.content or ""
         except Exception as erro:  # a mensagem pode citar o currículo: só o tipo vai para o log
             log.warning("Análise de currículo indisponível: %s", type(erro).__name__)
