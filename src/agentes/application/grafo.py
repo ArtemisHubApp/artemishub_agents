@@ -22,7 +22,7 @@ from src.agentes.application.portas import (
     Redator,
 )
 from src.agentes.domain.guardrail import verificar_entrada
-from src.agentes.domain.intencao import extrair_salario, extrair_uf, interpretar, termo_de_ocupacao
+from src.agentes.domain.intencao import extrair_salario, extrair_uf, grupos_de_ocupacao, interpretar, termo_de_ocupacao
 from src.agentes.domain.modelos import (
     DadosSalariais,
     Evidencia,
@@ -76,7 +76,13 @@ def construir_grafo(
         sessao = estado.get("sessao")
         lembranca = memoria.recuperar(sessao) if memoria and sessao else None
         intencao, uf, termo = interpretar(pergunta), extrair_uf(pergunta), termo_de_ocupacao(pergunta)
-        achadas = consulta.buscar_ocupacao(termo) if termo and (intencao.salario or lembranca) else []
+        grupos_ocupacao = grupos_de_ocupacao(pergunta)
+        if termo and (intencao.salario or lembranca):
+            buscar_por_grupos = getattr(consulta, "buscar_ocupacao_por_grupos", None)
+            achadas = (buscar_por_grupos(grupos_ocupacao) if callable(buscar_por_grupos) and grupos_ocupacao
+                       else consulta.buscar_ocupacao(termo))
+        else:
+            achadas = []
         herdados: list[str] = []
         # "e no DF?": sem tema próprio, mas com lugar ou ocupação, continua o assunto da pergunta anterior
         if intencao.fora_de_escopo and lembranca and (uf or achadas):

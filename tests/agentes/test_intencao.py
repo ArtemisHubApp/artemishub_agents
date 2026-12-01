@@ -2,6 +2,7 @@
 
 import pytest
 
+import src.agentes.domain.intencao as intencao_module
 from src.agentes.domain.intencao import extrair_salario, extrair_uf, interpretar, termo_de_ocupacao
 from src.agentes.domain.modelos import Intencao
 
@@ -62,3 +63,17 @@ def test_termo_de_ocupacao_ignora_palavras_de_conversa():
     pergunta = "ola! eu quero seguir a carreira de cientsita de dados, quanto geralmente essa carrira ganha hj em dia?"
     termo = termo_de_ocupacao(pergunta).split()
     assert "dados" in termo and not {"ola", "quero", "seguir", "carreira", "carreiro", "geralmente", "hj"} & set(termo)
+
+
+@pytest.mark.parametrize("pergunta, grupos", [
+    ("Quanto ganha uma química na Bahia?", (("quimica", "quimico"),)),
+    ("Quanto ganha uma engenheira química na Bahia?",
+     (("engenheira", "engenheiro"), ("quimica", "quimico"))),
+    ("Quanto ganha uma técnica química na Bahia?",
+     (("tecnica", "tecnico"), ("quimica", "quimico"))),
+])
+def test_grupos_de_ocupacao_preservam_origem_das_variantes(pergunta, grupos):
+    extrair_grupos = getattr(intencao_module, "grupos_de_ocupacao", None)
+    assert callable(extrair_grupos), "a extração ainda não preserva grupos de variantes"
+
+    assert extrair_grupos(pergunta) == grupos
