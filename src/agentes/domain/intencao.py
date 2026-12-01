@@ -67,8 +67,9 @@ def _sem_acento(texto: str) -> str:
     return unicodedata.normalize("NFKD", texto).encode("ascii", "ignore").decode().lower()
 
 
-def _compara_pagamento(texto: str) -> bool:
+def compara_pagamento(pergunta: str) -> bool:
     """Alguém ganha menos (ou outro ganha mais) pela mesma função, ou se isso é permitido."""
+    texto = pergunta.lower()
     if not _PAGAMENTO.search(texto):
         return False
     if _COMPARADO.search(texto) and _MAIS_OU_MENOS.search(texto):
@@ -78,9 +79,34 @@ def _compara_pagamento(texto: str) -> bool:
 
 def interpretar(pergunta: str) -> Intencao:
     texto = pergunta.lower()
-    if _compara_pagamento(texto):
+    if compara_pagamento(texto):
         return Intencao(salario=bool(_PEDIDO_DE_VALOR.search(texto)), direitos=True)
     return Intencao(salario=bool(_SALARIO.search(texto)), direitos=bool(_DIREITOS.search(texto)))
+
+
+# Palavras da própria comparação, que não são nome de ocupação.
+_PALAVRAS_DA_COMPARACAO = {
+    "posso", "pode", "podem", "poderia", "legal", "permitido", "crime", "menos", "mais", "menor", "menores",
+    "maior", "colega", "colegas", "mesma", "mesmo", "mesmas", "mesmos", "funcao", "cargo", "trabalho",
+    "atividade", "servico", "empresa", "empresas", "quem", "se", "pagar", "receber", "fazendo", "faz", "fazer",
+    "faco", "ele", "ela", "outro", "outra",
+}
+
+
+def conceitos_da_comparacao(pergunta: str) -> list[set[str]]:
+    """O que sobra numa pergunta de comparação: cada palavra com as formas em que a CBO pode escrevê-la."""
+    texto = _sem_acento(pergunta)
+    for nome in sorted(UFS.values(), key=len, reverse=True):
+        texto = re.sub(rf"\b{nome}\b", " ", texto)
+    siglas = {sigla.lower() for sigla in UFS}
+    ignoradas = _PALAVRAS_DA_PERGUNTA | _PALAVRAS_DA_COMPARACAO | siglas
+    return [{palavra, *_formas(palavra)} for palavra in re.findall(r"[a-z]+", texto) if palavra not in ignoradas]
+
+
+def nome_cobre(nome_da_ocupacao: str, conceitos: list[set[str]]) -> bool:
+    """Todas as palavras que sobraram estão no nome: só então é a ocupação citada, e não palavra solta."""
+    palavras = set(re.findall(r"[a-z]+", _sem_acento(nome_da_ocupacao)))
+    return bool(conceitos) and all(formas & palavras for formas in conceitos)
 
 
 def extrair_uf(pergunta: str) -> str | None:
