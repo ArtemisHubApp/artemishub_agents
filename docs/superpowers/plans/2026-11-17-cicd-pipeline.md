@@ -146,7 +146,7 @@ uv run dvc pull
 
 - [x] **Passo 3:** conferir em clone limpo os hashes do Parquet (`9736758f3a0d4570a6547666df680861`) e do JSON (`105c72b9d87a835437432b3ee6b7c34b`) e regenerar os agregados.
 - [ ] **Passo 4:** configurar os Secrets `AWS_ACCESS_KEY_ID` e `AWS_SECRET_ACCESS_KEY` no GitHub Actions com acesso de leitura.
-- [x] **Passo 5:** `data.yml` roda por `workflow_dispatch` e quando mudam os dados, a configuração, as dependências ou o código de agregação.
+- [x] **Passo 5:** `data.yml` roda em PRs, em pushes para `staging` e `main`, por `workflow_dispatch` e quando mudam os dados, a configuração, as dependências ou o código de agregação.
 - [x] **Passo 6:** o job usa as credenciais S3 via ambiente, baixa os dois ponteiros DVC, regenera os agregados e falha quando há diferenças versionadas ou arquivos agregados novos.
 - [x] **Passo 7:** implementar a verificação na issue #34 e atualizar a documentação.
 

@@ -70,7 +70,14 @@ uv run python -m src.agentes.demo    # protótipo multiagente com a pergunta da 
 uv run python -m src.agentes.chat    # conversa com os agentes pelo terminal (/negociar, /passos, /esquecer, /ajuda, /sair)
 ```
 
-Os prompts da Análise (`artemis/analise-resposta`) e da simulação de negociação (`artemis/negociacao-recrutador` e `artemis/negociacao-feedback`, label `production`) moram só no Langfuse, nunca no repositório; sem as chaves configuradas, os agentes usam fallbacks determinísticos locais.
+### API para o backend
+
+```bash
+uv run uvicorn src.agentes.adapters.api:app --port 8011
+curl http://127.0.0.1:8011/health     # {"status":"ok","rag":true,"llm":true,"rastreio":true}
+```
+
+Precisa de `ARTEMIS_AGENTS_TOKEN` (16 caracteres ou mais), o mesmo do backend. No `.env` do backend, aponte `ARTEMIS_AGENTS_URL` para `http://127.0.0.1:8011`. `POST /v1/responder` segue [contratos/responder.v1.schema.json](contratos/responder.v1.schema.json); a API não guarda nada entre pedidos. `rag`, `llm` ou `rastreio` em `false` mostram o que subiu desligado. A subida leva uns 20 s, porque carrega o modelo do RAG. Detalhes: [docs/multiagentes.md](docs/multiagentes.md#api-para-o-backend).
 
 ### Baixar os dados da RAIS
 
@@ -82,7 +89,7 @@ uv run dvc pull data/processed/rais_stem_2025_brasil.parquet.dvc data/processed/
 
 Para reproduzir as tabelas agregadas de 2025, execute `uv run python -m src.salarios gerar --ano 2025`. Nunca grave credenciais em `.dvc/config` nem as versione.
 
-O prompt da Análise mora só no Langfuse (`artemis/analise-resposta`, label `production`), nunca no repo. Por isso o LLM só é usado com as chaves do LLM e do Langfuse; sem elas, a Análise usa um rascunho padrão (sem LLM) e não há rastreio, e a demo roda mesmo assim. Detalhes, fluxo e o que aparece no Langfuse: [docs/multiagentes.md](docs/multiagentes.md).
+Os prompts da Análise (`artemis/analise-resposta`) e da simulação de negociação (`artemis/negociacao-recrutador` e `artemis/negociacao-feedback`, label `production`) moram só no Langfuse, nunca no repo. Por isso o LLM só é usado com as chaves do LLM e do Langfuse; sem elas, os agentes usam fallbacks padrão locais (sem LLM) e não há rastreio, e a demo roda mesmo assim. Detalhes, fluxo e o que aparece no Langfuse: [docs/multiagentes.md](docs/multiagentes.md).
 
 O teste do leitor de currículo com OCR de verdade precisa do Tesseract com o português (`brew install tesseract tesseract-lang` ou `apt install tesseract-ocr tesseract-ocr-por`); sem ele, o teste é pulado.
 
