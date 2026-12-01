@@ -16,7 +16,7 @@
 
 - **Versão do Airflow:** `apache-airflow==3.4.0` com constraints file oficial `https://raw.githubusercontent.com/apache/airflow/constraints-3.4.0/constraints-3.12.txt` e `requires-python = ">=3.12,<3.13"` em `pipelines/pyproject.toml`.
 - **Isolamento:** não adicionar Airflow ao `pyproject.toml` / `uv.lock` da raiz; `uv run pytest -q` na raiz precisa continuar passando sem Airflow instalado.
-- **Sem shadowing:** a pasta do projeto Airflow chama-se `pipelines/` (nunca `airflow/` na raiz, para não conflitar com `import airflow` sob `pythonpath = ["."]`).
+- **Sem risco de confusão/shadowing:** a pasta do projeto Airflow chama-se `pipelines/` (em vez de `airflow/` na raiz, evitando confusão e risco de shadowing caso alguém crie `airflow/__init__.py`).
 - **Portabilidade:** zero caminhos absolutos e zero links simbólicos; resolver caminhos relativos à raiz do repositório (`Path(__file__).resolve().parents[2]` a partir de `pipelines/dags/dag_rais.py`).
 - **Sem Docker/compose nem CI de DAGs neste PR** (adiados para issues futuras) e **sem criar `artemishub_agents/AGENTS.md`** (documentar no `README.md`).
 - **Offline e LGPD:** zero rede nos testes, zero dados pessoais reais, sem `dvc pull`/`dvc push`, sem credenciais nem `.env`.

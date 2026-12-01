@@ -28,6 +28,7 @@ O [ADR-012](https://github.com/ArtemisHubApp/artemishub_docs/blob/staging/docs/a
 - Implementação de `dag_salarial`, `dag_rag` ou `dag_oportunidades` (issues futuras).
 - Validação de schema da RAIS antes do `dvc push` (tratada em `artemishub_agents#64`).
 - Reescrever lógica de filtro, junção ou agregação da RAIS dentro da DAG.
+- Download de microdados da RAIS: a `dag_rais` **não baixa microdados** (parte de arquivos de entrada já presentes em disco); o download automatizado da RAIS fica para issue futura.
 - Baixar ou enviar dados ao DagsHub (`dvc pull` / `dvc push`) nesta fase.
 - Criar `artemishub_agents/AGENTS.md` (mudança cirúrgica: documentar no `README.md` por enquanto).
 
@@ -39,7 +40,7 @@ Leitura de `artemishub_agents` (`origin/staging`) em 01/12/2026:
 
 | Elemento | Estado atual | Impacto nesta spec |
 |---|---|---|
-| `pyproject.toml` | `requires-python = ">=3.12"`; `pythonpath = ["."]`; `testpaths = ["tests"]`; depende de `artemishub-rag` via Git (ChromaDB/embeddings/torch), `langgraph`, `pandas>=3.1.1`, `pyarrow>=26.0.1`; CI testa Python `3.12` e `3.13` com `uv sync --locked --dev`. | Misturar Airflow no mesmo `uv.lock` geraria conflitos e contaminaria o Plano de serviço; além disso, `testpaths = ["tests"]` exige manter os testes de DAG fora de `tests/`, e `pythonpath = ["."]` impede nomear uma pasta `airflow/` na raiz. |
+| `pyproject.toml` | `requires-python = ">=3.12"`; `pythonpath = ["."]`; `testpaths = ["tests"]`; depende de `artemishub-rag` via Git (ChromaDB/embeddings/torch), `langgraph`, `pandas>=3.1.1`, `pyarrow>=26.0.1`; CI testa Python `3.12` e `3.13` com `uv sync --locked --dev`. | Misturar Airflow no mesmo `uv.lock` geraria conflitos e contaminaria o Plano de serviço; além disso, `testpaths = ["tests"]` exige manter os testes de DAG fora de `tests/`, e nomear a pasta como `airflow/` traria risco de confusão e de shadowing caso alguém criasse `airflow/__init__.py`. |
 | `src/rais_dataset.py` | `construir(arquivo, ano, saida_dir=SAIDA, tamanho_bloco=500_000)` chama `nomes_cbo()`, que hoje lê caminhos fixos `data/raw/cbo/cbo2002-*.csv` (ausentes no Git). | Mudança cirúrgica necessária: permitir injetar caminhos opcionais de CBO (`cbo_ocupacao`, `cbo_familia`) em `nomes_cbo()` e `construir()`, preservando defaults e retrocompatibilidade. |
 | `src/rais_brasil.py` | `REGIOES = ["norte", "nordeste", "centro_oeste", "mg_es_rj", "sp", "sul"]`; `juntar(ano, pasta=SAIDA, regioes=REGIOES)` já é parametrizável. | Pronto para ser chamado após o Dynamic Task Mapping por região. |
 | `src/salarios.py` | `gerar(ano, parquet=None, destino=AGREGADOS, n_minimo=N_MINIMO)` (`N_MINIMO = 30`) já aceita caminhos; `carregar_tabela`/`consultar` leem os CSVs já no Git. | Permite executar agregação em pasta temporária mantendo `n_minimo=30` de produção e validar os CSVs versionados no Git. |
@@ -53,14 +54,14 @@ Leitura de `artemishub_agents` (`origin/staging`) em 01/12/2026:
 ### 3.1 Onde ficam as DAGs e nome da pasta (pergunta aberta do ADR-012 + risco de shadowing)
 
 **Avaliação do risco de nomear a pasta `airflow/` na raiz:**
-O risco é **real e impeditivo**. Como `pyproject.toml` define `pythonpath = ["."]` (e a execução das DAGs também inclui `.` no `PYTHONPATH` para importar `src.*`), uma pasta `airflow/` na raiz do repositório vira um *namespace package* (PEP 420) chamado `airflow`, sombreando `site-packages/airflow` e quebrando imports como `from airflow.sdk import ...` com `ModuleNotFoundError`.
+Em Python 3, sem `__init__.py`, o pacote `airflow` instalado em `site-packages` (pacote regular) vence mesmo com `pythonpath = ["."]`; o shadowing só ocorre se alguém criar `airflow/__init__.py`. Ainda assim, manter uma pasta chamada `airflow/` na raiz cria **risco de confusão e de shadowing se alguém criar `__init__.py`** no futuro, por isso a escolha continua sendo **`pipelines/`**.
 
 | Alternativa | Prós | Contras / Trade-offs |
 |---|---|---|
-| **A. Pasta `pipelines/` dentro de cada repositório dono dos dados** (`artemishub_agents/pipelines/` contendo `pyproject.toml`, `uv.lock`, `dags/dag_rais.py` e `tests/test_dag_rais.py`; futuramente `artemishub_rag/pipelines/`) — **Escolhida** | Zero risco de shadowing com `import airflow`; separa `pipelines/dags/` (escaneado pelo DagBag) de `pipelines/tests/` e `pipelines/.venv/` (fora do DagBag e fora do `testpaths = ["tests"]` do `pytest` principal); a DAG vive ao lado de `src/rais_*` e `src/salarios.py`; zero código de aplicação no orquestrador (ADR-003); não cria um 7º repo. | Quando houver DAGs em dois repos (`agents` e `rag`), cada repo roda sua própria pasta `pipelines/` (alinhado ao modelo efêmero do ADR-012). |
+| **A. Pasta `pipelines/` dentro de cada repositório dono dos dados** (`artemishub_agents/pipelines/` contendo `pyproject.toml`, `uv.lock`, `dags/dag_rais.py` e `tests/test_dag_rais.py`; futuramente `artemishub_rag/pipelines/`) — **Escolhida** | Zero risco de confusão ou shadowing com `import airflow`; separa `pipelines/dags/` (escaneado pelo DagBag) de `pipelines/tests/` e `pipelines/.venv/` (fora do DagBag e fora do `testpaths = ["tests"]` do `pytest` principal); a DAG vive ao lado de `src/rais_*` e `src/salarios.py`; zero código de aplicação no orquestrador (ADR-003); não cria um 7º repo. | Quando houver DAGs em dois repos (`agents` e `rag`), cada repo roda sua própria pasta `pipelines/` (alinhado ao modelo efêmero do ADR-012). |
 | **B. Pasta `dags/` na raiz com `pyproject.toml` e `tests/` dentro** | Nome mais curto. | Se `AIRFLOW__CORE__DAGS_FOLDER=dags`, o DagBag escaneia recursivamente `dags/`, exigindo `.airflowignore` para não tentar importar `dags/tests/` nem `dags/.venv/`. |
 | **C. Repositório próprio de pipelines** (ex.: `artemishub_pipelines`) | Centraliza todas as DAGs num único lugar. | Cria um 7º repo (CI, releases, submódulo, permissões) e acopla versões de `agents` e `rag` por git ref. |
-| **D. Pasta `airflow/` na raiz** ou **DAGs no `artemishub_orchestration`** | — | **Descartadas:** `airflow/` causa shadowing de import com o pacote `airflow`; código no orquestrador viola o `AGENTS.md` e o ADR-003. |
+| **D. Pasta `airflow/` na raiz** ou **DAGs no `artemishub_orchestration`** | — | **Descartadas:** `airflow/` traz risco de confusão e de shadowing caso alguém crie `airflow/__init__.py`; código no orquestrador viola o `AGENTS.md` e o ADR-003. |
 
 **Estrutura escolhida no `artemishub_agents`:**
 ```text

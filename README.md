@@ -85,7 +85,8 @@ Para reproduzir as tabelas agregadas de 2025, execute `uv run python -m src.sala
 A pasta `pipelines/` isola o ambiente do **Apache Airflow 3.4.0** (Python 3.12, travado contra o constraints file oficial em `pipelines/pyproject.toml` e `pipelines/uv.lock`) para não misturar dependências do plano de dados no ambiente principal dos agentes. A `dag_rais` (`pipelines/dags/dag_rais.py`) é uma DAG fina que chama `src/rais_dataset.py`, `src/rais_brasil.py` e `src/salarios.py`, exercitando o parâmetro `ano`, *dynamic task mapping* por região e `Asset("artemis://rais/agregados")`.
 
 - **Pré-requisitos:** `uv` em macOS ou Linux; no Windows, rode dentro do **WSL2** (o Airflow não suporta Windows nativamente; suporte em Docker fica para issue futura).
-- **Offline e sem DagsHub nesta fase:** os comandos abaixo usam dados sintéticos gerados localmente (sem dados pessoais reais e sem `dvc pull`/`dvc push`), gravando em `data/airflow_local/` (ignorado no Git) sem tocar em `data/agregados/`.
+- **Offline e sem DagsHub nesta fase:** a `dag_rais` não baixa microdados (parte de entrada já em disco); os comandos abaixo usam dados sintéticos gerados localmente (sem dados pessoais reais e sem `dvc pull`/`dvc push`), gravando em `data/airflow_local/` (ignorado no Git) sem tocar em `data/agregados/`.
+- **Validação de saída (`validar_saida`):** a tarefa final consulta a família `2124` em `DF` (`src.salarios.consultar("2124", "DF", ...)`); ao executar a DAG com dados reais, esse recorte precisa existir na tabela gerada.
 
 ```bash
 # 1. Instalar o ambiente isolado do Airflow (Python 3.12)
