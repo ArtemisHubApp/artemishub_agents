@@ -311,7 +311,8 @@ def construir_grafo(
         elif destino != "consulta":  # fora de escopo ou valor inesperado
             texto = MSG_FORA_DE_ESCOPO
         elif estado["validacao"].aprovado:
-            texto = formatar_resposta(estado["rascunho"], estado.get("evidencias", []), estado.get("dados_salariais"))
+            texto = formatar_resposta(estado["rascunho"], estado.get("evidencias", []), estado.get("dados_salariais"),
+                                      contexto=estado.get("intencao"))
         else:
             texto = formatar_abstencao(estado.get("evidencias", []), estado.get("dados_salariais"))
         return {"resposta_final": texto, "lembranca_nova": _lembrar(estado),

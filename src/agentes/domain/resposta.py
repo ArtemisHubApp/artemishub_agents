@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from src.agentes.domain.modelos import DadosSalariais, Evidencia
+from src.agentes.domain.formatacao import brl
+from src.agentes.domain.modelos import DadosSalariais, Evidencia, Intencao
 from src.agentes.domain.validacao import CITACAO
 
 MSG_FORA_DE_ESCOPO = (
@@ -37,14 +38,48 @@ def _fontes(texto: str, evidencias: list[Evidencia], dados: DadosSalariais | Non
     return linhas
 
 
-def formatar_resposta(rascunho: str, evidencias: list[Evidencia], dados: DadosSalariais | None) -> str:
-    """Texto aprovado pela Validação, sem alteração, seguido dos limites dos dados e das fontes citadas."""
+# Perguntas sugeridas ao fim da resposta (lista fechada: a Artemis sabe responder as duas).
+SUGESTAO_APOS_SALARIO = "O que a lei diz sobre receber menos que um colega na mesma função?"
+SUGESTAO_APOS_DIREITOS = "Quanto se ganha na minha área?"
+_MARCA_CONSIDEREI = "**Considerei:**"
+_MARCA_SUGESTAO = "**Que tal perguntar:**"
+
+
+def linha_considerei(grupo: str, uf: str, salario_informado: float | None) -> str:
+    """O que a Artemis entendeu: grupo da CBO, local e salário. Só usa dados da consulta, nunca o texto da usuária."""
+    brasil = uf == "BR"
+    partes = [grupo.lower(), "Brasil" if brasil else uf]
+    if salario_informado is not None:
+        partes.append(f"salário de {brl(salario_informado)}")
+    linha = f"{_MARCA_CONSIDEREI} {' · '.join(partes)}."
+    return linha + " Me diga o seu estado e eu refino." if brasil else linha
+
+
+def sugestao_de_pergunta(salario: bool, direitos: bool) -> str | None:
+    """Próxima pergunta sugerida; resposta mista ou fora desses casos não sugere nada."""
+    if salario and not direitos:
+        return SUGESTAO_APOS_SALARIO
+    if direitos and not salario:
+        return SUGESTAO_APOS_DIREITOS
+    return None
+
+
+def formatar_resposta(
+    rascunho: str, evidencias: list[Evidencia], dados: DadosSalariais | None, *, contexto: Intencao | None = None
+) -> str:
+    """Texto aprovado pela Validação, sem alteração, com Considerei, limites, fontes e a sugestão (se `contexto`)."""
     secoes = [rascunho.strip()]
+    if contexto and contexto.salario and dados and dados.get("suficiente"):
+        informado = (dados.get("salario_informado") or {}).get("valor")
+        secoes.append(linha_considerei(dados["cbo_familia_nome"], dados["uf_usada"], informado))
     if dados and dados.get("avisos") and "[RAIS]" in rascunho:
         secoes.append("**Limites dos dados**\n" + "\n".join(f"- {aviso}" for aviso in dados["avisos"]))
     fontes = _fontes(rascunho, evidencias, dados)
     if fontes:
         secoes.append("**Fontes**\n" + "\n".join(fontes))
+    sugestao = sugestao_de_pergunta(contexto.salario, contexto.direitos) if contexto else None
+    if sugestao:
+        secoes.append(f"{_MARCA_SUGESTAO} “{sugestao}”")
     return "\n\n".join(secoes)
 
 
@@ -66,7 +101,7 @@ def formatar_abstencao(evidencias: list[Evidencia], dados: DadosSalariais | None
     return "\n\n".join(secoes)
 
 
-_SECOES_FINAIS = ("\n\n**Limites dos dados**", "\n\n**Fontes**")
+_SECOES_FINAIS = (f"\n\n{_MARCA_CONSIDEREI}", "\n\n**Limites dos dados**", "\n\n**Fontes**", f"\n\n{_MARCA_SUGESTAO}")
 
 
 def cortar_resposta(texto: str, limite: int) -> str:
