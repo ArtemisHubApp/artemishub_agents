@@ -44,6 +44,7 @@ MAX_CORPO = 256 * 1024
 MAX_RESPOSTA = 20_000
 MAX_SIMULTANEOS = 4
 TOKEN_MINIMO = 16
+ESPERA_AQUECIMENTO_S = 30  # o classificador já tem o limite de 8 s; isto só protege a subida
 LLM_LIMITE_S = 20  # o backend desiste em 60 s e a Validação pode pedir um segundo rascunho
 
 log = logging.getLogger(__name__)
@@ -221,6 +222,25 @@ def _rag_responde(buscador: BuscadorArtemisRag) -> bool:
     return True
 
 
+def _aquecer_classificador(classificador: Any) -> bool:
+    """Primeira chamada na subida: a conexão fria e o prompt do Langfuse levam ~10 s, acima do limite de 8 s.
+
+    Nunca levanta; o log leva só o tipo do erro. A espera máxima é `ESPERA_AQUECIMENTO_S`.
+    """
+    resultado: list[bool] = []
+
+    def chamar() -> None:
+        try:
+            resultado.append(classificador.classificar("oi", [], None) is not None)
+        except Exception as erro:  # a mensagem pode citar texto: só o tipo vai para o log
+            log.warning("Classificador de intenção indisponível na partida: %s", type(erro).__name__)
+
+    fio = threading.Thread(target=chamar, daemon=True)
+    fio.start()
+    fio.join(ESPERA_AQUECIMENTO_S)
+    return bool(resultado and resultado[0])
+
+
 def montar_app() -> FastAPI:
     carregar_ambiente()
     token = os.getenv("ARTEMIS_AGENTS_TOKEN", "")
@@ -229,6 +249,8 @@ def montar_app() -> FastAPI:
     buscador = BuscadorArtemisRag.de_ambiente()
     modo = modo_de_ambiente(os.getenv("INTENCAO_LLM"))
     classificador = classificador_de_ambiente(modo)
+    if classificador is not None:
+        _aquecer_classificador(classificador)
     grafo = construir_grafo(buscador, ConsultaRais(), redator, rastreador, classificador=classificador, modo=modo)
     usa_llm = not isinstance(redator, RedatorPadrao)
     contexto = {

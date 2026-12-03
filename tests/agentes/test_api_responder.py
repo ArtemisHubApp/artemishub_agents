@@ -461,3 +461,57 @@ def test_montar_app_le_intencao_llm_do_ambiente(monkeypatch, modo, esperado):
         monkeypatch.setenv("INTENCAO_LLM", modo)
     api.montar_app()
     assert grafo_args["modo"] == esperado and grafo_args["classificador"] is None
+
+
+# --- aquecimento do classificador na subida ---
+
+def _montar_com_classificador(monkeypatch, modo, classificador):
+    from src.agentes.adapters import api
+
+    monkeypatch.setattr(api, "carregar_ambiente", lambda: None)
+    monkeypatch.setattr(api, "criar_rastreador", lambda aceitos: RastreadorNulo())
+    monkeypatch.setattr(api, "redator_de_ambiente", lambda **_: RedatorFake())
+    monkeypatch.setattr(api.BuscadorArtemisRag, "de_ambiente", classmethod(
+        lambda cls: type("B", (), {"parcial": False, "buscar": lambda self, tema, k: []})()))
+    monkeypatch.setattr(api, "ConsultaRais", ConsultaFake)
+    monkeypatch.setattr(api, "analista_de_ambiente", lambda **_: None)
+    monkeypatch.setattr(api, "criar_app", lambda *a, **k: None)
+    monkeypatch.setattr(api, "classificador_de_ambiente", lambda modo_: classificador if modo_ != "desligada" else None)
+    monkeypatch.setenv("ARTEMIS_AGENTS_TOKEN", "t" * 20)
+    monkeypatch.setenv("INTENCAO_LLM", modo)
+    api.montar_app()
+
+
+class ClassificadorQueFalha:
+    def __init__(self):
+        self.chamadas = 0
+
+    def classificar(self, pergunta, historico, lembranca, config=None):
+        self.chamadas += 1
+        raise TimeoutError("texto-secreto-da-excecao")
+
+
+def test_aquecimento_chama_o_classificador_uma_vez_na_subida(monkeypatch):
+    classificador = ClassificadorGuarda(_leitura_curriculo())
+    _montar_com_classificador(monkeypatch, "ligada", classificador)
+    assert classificador.chamadas == [("oi", [])]
+
+
+def test_aquecimento_nao_roda_com_intencao_desligada(monkeypatch):
+    classificador = ClassificadorGuarda(_leitura_curriculo())
+    _montar_com_classificador(monkeypatch, "desligada", classificador)
+    assert classificador.chamadas == []
+    _montar_com_classificador(monkeypatch, "sombra", None)  # sem classificador (sem chaves): nada a aquecer
+
+
+def test_aquecimento_nao_derruba_a_subida_se_o_classificador_falha(monkeypatch):
+    classificador = ClassificadorQueFalha()
+    _montar_com_classificador(monkeypatch, "ligada", classificador)
+    assert classificador.chamadas == 1
+
+
+def test_aquecimento_registra_so_o_tipo_do_erro(monkeypatch, caplog):
+    with caplog.at_level(logging.DEBUG):
+        _montar_com_classificador(monkeypatch, "ligada", ClassificadorQueFalha())
+    assert "TimeoutError" in caplog.text
+    assert "texto-secreto-da-excecao" not in caplog.text and "oi" not in [r.getMessage() for r in caplog.records]
