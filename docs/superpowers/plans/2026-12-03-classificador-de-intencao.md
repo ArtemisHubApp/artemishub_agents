@@ -137,25 +137,38 @@ Fluxo: `START → guardrail → classificar → orquestrador → (pesquisa ∥ a
 - [ ] **Passo 4:** rodar e ver passar.
 - [ ] **Passo 5:** commit `test: avaliação da intenção no golden set, antes e depois (#86)`.
 
-### Tarefa 7: documentação do repo
+### Tarefa 7: documentação do repo (arquitetura multiagente)
 
 **Arquivos:**
-- Modificar: `README.md` (chave `INTENCAO_LLM`, modo sombra, prompt `artemis/intencao`), `docs/multiagentes.md` (nó `classificar`, tabela de destinos, reserva), `.env.example` (`INTENCAO_LLM=desligada`)
+- Modificar: `docs/multiagentes.md` (fonte principal da arquitetura), `README.md`, `.env.example`
 
-- [ ] **Passo 1:** atualizar os três arquivos; o diagrama do `docs/multiagentes.md` passa a ter `guardrail` e `classificar`, e o trecho "o roteamento é código, nunca decisão do LLM" é reescrito: o LLM só classifica e o código decide.
-- [ ] **Passo 2:** `uv run pytest -q` completo e `uv run ruff check .` (se o repo usar) → limpos.
-- [ ] **Passo 3:** commit `docs: classificador de intenção, chave e modo sombra (#86)`.
+Em `docs/multiagentes.md`:
+- o diagrama mermaid ganha os nós `guardrail` e `classificar` e as saídas `perguntar`, `curriculo`, `negociacao` e `fora_de_escopo`;
+- a tabela de agentes: a linha do Orquestrador deixa de dizer "tudo em código, sem LLM" e passa a dizer que o LLM só classifica e o código decide; a linha de intenção e parâmetros mostra o contrato da `leitura`;
+- a tabela do estado compartilhado ganha `leitura`, `historico`, `tem_curriculo` e `destino`;
+- a tabela de rastreio do Langfuse ganha os nós `guardrail` e `classificar` e a etapa `classificar-intencao` (com a divergência da sombra);
+- nova seção "Leitura da intenção": o contrato JSON, a tabela de destinos, a reserva por regras, a chave `INTENCAO_LLM` e o modo sombra;
+- a frase "cada pergunta usa uma chamada ao LLM" vira "uma de redação, mais uma de classificação com a chave ligada";
+- a seção da API e a linha do `historico` ("validado, ainda não usado") deixam de dizer isso; o contrato do `pergunta_pendente` entra.
+
+No `README.md`: a tabela "Agentes previstos" (Orquestrador), o mermaid de integrações, a chave `INTENCAO_LLM`, o prompt `artemis/intencao` e o modo sombra. No `.env.example`: `INTENCAO_LLM=desligada`.
+
+- [ ] **Passo 1:** atualizar os arquivos acima, revisando cada afirmação sobre o Orquestrador (`grep -n "Orquestrador\|sem LLM\|intenção" docs/multiagentes.md README.md`).
+- [ ] **Passo 2:** conferir que os nomes de nós, campos e variáveis da doc batem com o código (`grep` dos nomes em `src/`), e rodar `uv run pytest -q` → passa.
+- [ ] **Passo 3:** commit `docs: arquitetura multiagente com o classificador de intenção (#86)`.
 
 ### Tarefa 8: ADR-015 e site, no `artemishub_docs` (PR separado)
 
 **Arquivos (repo `artemishub_docs`):**
 - Criar: `docs/adr/015-leitura-de-intencao-por-llm.md` (formato do ADR-002; status "proposto")
-- Modificar: `mkdocs.yml` (nav), `docs/adr/index.md` (tabela), página Arquitetura multiagente do site
+- Modificar: `mkdocs.yml` (nav), `docs/adr/index.md` (tabela)
+- Modificar as páginas que desenham o Orquestrador: `docs/arquitetura/multiagentes.md` (diagrama, tabela de agentes, estado e rastreio, como na Tarefa 7), `docs/arquitetura/visoes-c4.md` (visão de componentes dos agents: o nó classificador e a chamada ao LLM de intenção, se o diagrama mostra o LLM), `docs/arquitetura/index.md` (resumo, se citar o roteamento)
+- Revisar e, se afirmar que o roteamento é "só código" ou que o Orquestrador "não usa LLM": `docs/adr/011-orquestrador-formata-resposta.md` (acrescentar nota "parcialmente substituído pelo ADR-015 quanto à leitura da intenção", sem reescrever o histórico) e `docs/guias/orquestrador.md` (só se descrever o fluxo dos agents)
 
-- [ ] **Passo 1:** worktree: `python scripts/worktree.py new docs docs/<nº da issue>-adr-015-leitura-de-intencao`; abrir issue no `artemishub_docs` se não existir (procurar duplicata antes).
-- [ ] **Passo 2:** escrever o ADR com contexto (o roteamento por regras falha com gíria e erro de digitação), decisão (nó classificador, JSON fechado, código roteia, reserva por regras, chave e sombra), alternativas (A, B, C da spec), consequências (uma chamada a mais por pergunta na cota gratuita, prompt no Langfuse, lembrança com `pergunta_pendente`) e a **decisão registrada sobre a negociação**: o gancho existe e não roteia; a persistência do estado entre turnos fica **proposta** como "estado no backend, agents sem estado", com a decisão final em docs#50. O ADR **substitui parcialmente** a decisão de que o roteamento é só código.
-- [ ] **Passo 3:** atualizar nav, tabela e a página do site; `mkdocs build --strict` → sem erro.
-- [ ] **Passo 4:** commit `docs: ADR-015 leitura de intenção por LLM (#<issue>)`; PRs citam um ao outro.
+- [ ] **Passo 1:** worktree: `python scripts/worktree.py new docs docs/<nº da issue>-adr-015-leitura-de-intencao`; procurar duplicata e abrir a issue no `artemishub_docs` se não existir, e incluí-la no quadro (`gh project item-add 1 --owner ArtemisHubApp --url <URL>`).
+- [ ] **Passo 2:** escrever o ADR com contexto (o roteamento por regras falha com gíria e erro de digitação), decisão (nó classificador, JSON fechado, código roteia, reserva por regras, chave e sombra), alternativas (A, B, C da spec), consequências (uma chamada a mais por pergunta na cota gratuita, prompt no Langfuse, lembrança com `pergunta_pendente`) e a **decisão registrada sobre a negociação**: o gancho existe e não roteia; a persistência do estado entre turnos fica **proposta** como "estado no backend, agents sem estado", com a decisão final em docs#50. O ADR **substitui parcialmente** a decisão de que o roteamento é só código (ADR-011 quanto à leitura da intenção).
+- [ ] **Passo 3:** atualizar nav, tabela, as páginas de arquitetura acima e conferir os diagramas mermaid; `mkdocs build --strict` → sem erro.
+- [ ] **Passo 4:** commit `docs: ADR-015 e arquitetura multiagente com o classificador (#<issue>)`; os dois PRs (agents e docs) citam um ao outro. O site publica a partir da `main` do docs, então a mudança só aparece no próximo `release`.
 
 ### Verificação final
 
