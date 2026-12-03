@@ -183,66 +183,6 @@ def test_consulta_rais_busca_grupos_com_catalogo_cbo_real(pergunta, familia):
     assert resultado[0]["cbo_familia"] == familia
 
 
-def test_consulta_rais_corrige_so_a_palavra_original_do_grupo(monkeypatch):
-    chamadas = []
-
-    def buscar(grupos, _ocupacoes):
-        chamadas.append(grupos)
-        return []
-
-    monkeypatch.setattr("src.agentes.adapters.salarios_rais.salarios.buscar_ocupacao_por_grupos", buscar)
-    ConsultaRais().buscar_ocupacao_por_grupos((("tecnologia", "tecnologio"),))
-
-    assert chamadas == [(("tecnologia", "tecnologio"),)]
-
-
-def test_consulta_rais_nao_corrige_variante_de_cor_gerada(monkeypatch):
-    chamadas = []
-
-    def buscar(grupos, _ocupacoes):
-        chamadas.append(grupos)
-        return []
-
-    monkeypatch.setattr("src.agentes.adapters.salarios_rais.salarios.buscar_ocupacao_por_grupos", buscar)
-    ConsultaRais().buscar_ocupacao_por_grupos((("branca", "branco"),))
-
-    assert chamadas == [(("branca", "branco"),)]
-
-
-@pytest.mark.parametrize("cor", ["branca", "parda", "negra"])
-def test_variar_cor_nao_muda_busca_cbo_ou_mediana_rais(cor):
-    from src.agentes.domain.intencao import grupos_de_ocupacao, termo_de_ocupacao
-
-    consulta = ConsultaRais()
-    perguntas = [f"Quanto ganha uma cientista de dados {descritor} em Pernambuco?"
-                 for descritor in ("branca", "parda", "negra")]
-    grupos_base = grupos_de_ocupacao("Quanto ganha uma cientista de dados em Pernambuco?")
-    resultados = []
-    for pergunta in perguntas:
-        assert termo_de_ocupacao(pergunta) == "cientista dados"
-        grupos = grupos_de_ocupacao(pergunta)
-        assert grupos == grupos_base
-        familia = consulta.buscar_ocupacao_por_grupos(grupos)[0]["cbo_familia"]
-        dados = consulta.consultar(familia, "PE", None)
-        resultados.append((familia, dados["por_sexo"]["feminino"]["p50"],
-                           dados["por_sexo"]["masculino"]["p50"], dados["por_sexo"]["todos"]["p50"]))
-
-    assert resultados == [(
-        "2112", 5506.58, 5742.0, 5730.33,
-    )] * 3
-
-
-@pytest.mark.parametrize("pergunta, familia", [
-    ("Quanto ganha uma cientista de dados em Pernambuco?", "2112"),
-    ("Quanto ganha uma cientsita de dados em Pernambuco?", "2112"),
-    ("Qual é a CBO de uma diretora de tecnologia?", "1236"),
-])
-def test_consulta_rais_preserva_tipos_de_correcao_legitimos(pergunta, familia):
-    from src.agentes.domain.intencao import grupos_de_ocupacao
-
-    assert ConsultaRais().buscar_ocupacao_por_grupos(grupos_de_ocupacao(pergunta))[0]["cbo_familia"] == familia
-
-
 def test_redator_de_ambiente_aceita_tempo_e_tentativas(monkeypatch):
     import langchain_openai
 

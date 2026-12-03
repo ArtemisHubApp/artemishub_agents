@@ -51,10 +51,10 @@ class ConsultaRais:
         """Busca sem achatar as variantes que pertencem a um mesmo conceito extraído."""
         corrigidos = []
         for grupo in grupos:
-            # O primeiro item é a palavra original. Somente ela pode usar fuzzy matching;
-            # corrigir variantes geradas pode transformar "tecnologio" em "tecnologo".
-            formas = list(self._corrigir(grupo[0]).split()) if grupo else []
-            formas.extend(grupo[1:])
+            formas = []
+            for forma in grupo:
+                palavra_corrigida = self._corrigir(forma)
+                formas.extend(palavra_corrigida.split())
             corrigidos.append(tuple(dict.fromkeys(formas)))
         return salarios.buscar_ocupacao_por_grupos(tuple(corrigidos), self._ocupacoes)
 

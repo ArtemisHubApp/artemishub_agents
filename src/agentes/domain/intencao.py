@@ -22,15 +22,14 @@ UFS = {
 
 # "igualdade salarial" é tema de direitos, não pedido de valor: por isso não basta a palavra "salarial".
 _SALARIO = re.compile(
-    r"\b(ganh|remunera|receb|quanto\s+(se\s+)?(ganha|recebe|paga)|mediana|m[eé]dia\s+salarial|faixa\s+salarial|justo"
+    r"\b(ganh|remunera|receb|quanto\s+(se\s+)?(ganha|recebe|paga)|mediana|faixa\s+salarial|justo"
     r"|meu\s+sal[aá]rio|sal[aá]rio\s+(de|d[oa]s?|m[eé]dio))"
     r"|r\$"
 )
 _DIREITOS = re.compile(
     r"\b(direito|lei\b|leis\b|igualdade|discrimina|diferen[cç]a\s+(para|em\s+rela[cç][aã]o\s+aos|com)\s+(os\s+)?homens"
     r"|equipara|clt|14\.?611|denunci|licen[cç]a|maternidade|paternidade|gestante|gr[aá]vida|ass[eé]dio|f[eé]rias"
-    r"|jornada|hora\s+extra|demiss|demitid|rescis|fgts|transpar[eê]ncia\s+salarial|multa|teste\s+de\s+gravidez"
-    r"|exame\s+(?:que\s+)?(?:confirme\s+)?gravidez)"
+    r"|jornada|hora\s+extra|demiss|demitid|rescis|fgts)"
 )
 # Ganhar ou pagar diferente pela mesma função é tema de direitos (Lei 14.611/2023), mesmo usando "ganhar".
 # "pelo menos" e "mais ou menos" não comparam nada.
@@ -70,9 +69,6 @@ _PALAVRAS_DA_PERGUNTA = {
 }
 
 _CONVERSA_LONGAS = sorted(p for p in _PALAVRAS_DA_PERGUNTA if len(p) >= 5)
-_DESCRITORES_DEMOGRAFICOS = {
-    "branca", "branco", "negra", "negro", "preta", "preto", "parda", "pardo", "indigena", "amarela", "amarelo",
-}
 
 # Apelidos que a CBO não conhece. "dev" é sempre desenvolvimento de sistemas; "desenvolvedor(a)" sozinho também
 # (na CBO cai em "Desenvolvedor de multimídia"), mas com outra palavra ("desenvolvedor web") a ocupação é a citada.
@@ -147,8 +143,7 @@ def termo_de_ocupacao(pergunta: str) -> str:
     palavras = re.findall(r"[a-z]+", texto)
     siglas = {s.lower() for s in UFS}
     termos = [forma for p in palavras
-              if p not in _PALAVRAS_DA_PERGUNTA and p not in _DESCRITORES_DEMOGRAFICOS
-              and p not in siglas and not _parece_palavra_de_conversa(p)
+              if p not in _PALAVRAS_DA_PERGUNTA and p not in siglas and not _parece_palavra_de_conversa(p)
               for forma in _formas(p)]
     if termos and set(termos) <= _DESENVOLVEDOR | _APELIDOS_DE_DEV:
         return " ".join(forma for grupo in _DESENVOLVIMENTO_DE_SISTEMAS for forma in grupo)
@@ -192,7 +187,7 @@ def _grupos_sem_apelidos(pergunta: str) -> GruposDeOcupacao:
     grupos: list[GrupoDeOcupacao] = []
     vistos: set[frozenset[str]] = set()
     for palavra in palavras:
-        if (palavra in _PALAVRAS_DA_PERGUNTA or palavra in _DESCRITORES_DEMOGRAFICOS or palavra in siglas
+        if (palavra in _PALAVRAS_DA_PERGUNTA or palavra in siglas
                 or _parece_palavra_de_conversa(palavra)):
             continue
         variantes = tuple(dict.fromkeys((palavra, *_formas(palavra))))
