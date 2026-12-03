@@ -1,13 +1,13 @@
 """Sim e não depois de uma oferta da Artemis (agents#96): função pura e os três caminhos da API."""
 
 import pytest
+
 from src.agentes.domain.oferta import (
     MSG_RECUSA_DA_OFERTA,
     PERGUNTA_DE_DIREITOS,
     PERGUNTA_DE_SALARIO,
     resolver_resposta_a_oferta,
 )
-
 from src.agentes.domain.resposta import OFERTA_APOS_DIREITOS, OFERTA_APOS_SALARIO
 from tests.agentes.test_api_responder import Montagem, pedido
 
@@ -85,3 +85,30 @@ def test_sim_na_api_depois_da_oferta_de_salario_roda_a_pergunta_de_direitos():
     assert r.status_code == 200 and r.json()["fora_de_escopo"] is False
     assert len(montagem.redator.pedidos) == 1
     assert montagem.redator.pedidos[0].pergunta == PERGUNTA_DE_DIREITOS
+
+
+def test_sim_mas_na_api_segue_o_fluxo_normal():
+    montagem = Montagem()
+    historico = [{"pergunta": "p", "resposta": RESPOSTA_DE_SALARIO}]
+    r = montagem.enviar(pedido(pergunta="sim, mas antes me diga outra coisa", historico=historico))
+    assert r.json()["fora_de_escopo"] is True and montagem.redator.pedidos == []
+
+
+def test_resposta_cortada_ainda_aceita_a_oferta_de_ponta_a_ponta():
+    from src.agentes.domain.resposta import cortar_resposta
+
+    longa = "corpo " * 5_000 + "\n\n**Fontes**\n- RAIS: x.\n\n" + OFERTA_APOS_SALARIO
+    cortada = cortar_resposta(longa, 20_000)
+    assert len(cortada) <= 20_000 and resolver_resposta_a_oferta("sim", cortada) == ("aceita", PERGUNTA_DE_DIREITOS)
+    montagem = Montagem()
+    r = montagem.enviar(pedido(pergunta="sim", historico=[{"pergunta": "p", "resposta": cortada}]))
+    assert montagem.redator.pedidos[0].pergunta == PERGUNTA_DE_DIREITOS and r.status_code == 200
+
+
+def test_duas_trocas_so_a_ultima_conta_com_a_primeira_terminando_na_oferta():
+    montagem = Montagem()
+    historico = [{"pergunta": "a", "resposta": RESPOSTA_DE_SALARIO}, {"pergunta": "b", "resposta": "sem oferta"}]
+    r = montagem.enviar(pedido(pergunta="não", historico=historico))
+    assert r.json()["resposta"] != MSG_RECUSA_DA_OFERTA and r.json()["fora_de_escopo"] is True
+    historico = [{"pergunta": "a", "resposta": "sem oferta"}, {"pergunta": "b", "resposta": RESPOSTA_DE_SALARIO}]
+    assert montagem.enviar(pedido(pergunta="não", historico=historico)).json()["resposta"] == MSG_RECUSA_DA_OFERTA

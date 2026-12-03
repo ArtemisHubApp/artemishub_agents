@@ -242,7 +242,7 @@ def test_pendencia_continua_cargo_ou_cargo_uf():
 
 # acolhimento do redator (agents#96)
 
-FRASE_ACOLHEDORA = "Seu trabalho tem valor, e conhecer a faixa da sua área ajuda na próxima conversa."
+FRASE_ACOLHEDORA = "Você está no caminho certo e merece ser reconhecida pelo seu trabalho."
 PERGUNTA_SALARIO = "Quanto ganha uma analista de sistemas no DF?"
 CITADO = "A mediana das mulheres é R$ 7.000,00 e a dos homens é R$ 8.462,79, uma diferença bruta de 17,3% [RAIS]."
 
@@ -288,3 +288,11 @@ def test_frase_do_llm_com_instrucao_embutida_nao_muda_o_fluxo():
     estado, *_ = _rodar(PERGUNTA_SALARIO, redator=RedatorFake(f"{CITADO}\n\nACOLHIMENTO: {injecao}"))
     assert estado["validacao"].aprovado and injecao not in estado["resposta_final"]
     assert ACOLHIMENTO_PADRAO in estado["resposta_final"]
+
+
+def test_acolhimento_invalido_deixa_o_texto_citado_identico_e_aprovado():
+    redator = RedatorFake(f"{CITADO}\n\nACOLHIMENTO: Seu salário está muito acima da média das mulheres.")
+    estado, *_ = _rodar(PERGUNTA_SALARIO, redator=redator)
+    assert estado["rascunho"] == CITADO and estado["validacao"].aprovado
+    assert estado["resposta_final"].startswith(CITADO + "\n\n" + ACOLHIMENTO_PADRAO)
+    assert "acima da média" not in estado["resposta_final"]

@@ -69,9 +69,13 @@ _MARCA_OFERTA = "Quer que eu mostre"
 _LINHA_ACOLHIMENTO = re.compile(r"^\s*[*_]*\s*acolhimento\s*[*_]*\s*:\s*[*_]*\s*(.*?)\s*$", re.IGNORECASE)
 _PROIBIDAS = re.compile(
     r"\b(?:lei|leis|direit\w*|artigo\w*|obrigatori\w*|multa\w*|garant\w*|promet\w*|certeza|melhor\w*|pior\w*|"
-    r"injust\w*|discrimin\w*)\b"
+    r"injust\w*|discrimin\w*|ilegal|legal|crime\w*|process\w*|justic\w*|tribunal|advogad\w*|demiss\w*|acima|"
+    r"abaixo|media|mediana|rais|homens|mulheres|empresa\w*|dev\w*|precis\w*|exij\w*|sempre|nunca|cento|mil|milh\w*|"
+    r"cpf|senha|acolhimento|fonte\w*|segundo|confirma\w*|comprova\w*|prova|ministerio|governo|salario\w*|valor|"
+    r"mercado|pagar|pague|peca|mande|envie|digite|clique|acesse)\b"
 )
-_CARACTERES_PROIBIDOS = set("[]()*_`<>#|%@$")
+# Só letras (com acento do português), espaço e , . ! ? - ; uma frase só, com o ponto final no fim.
+_FRASE_PERMITIDA = re.compile(r"^[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ ,\-]*[.!?]$")
 
 
 def separar_acolhimento(rascunho: str) -> tuple[str, str | None]:
@@ -84,15 +88,17 @@ def separar_acolhimento(rascunho: str) -> tuple[str, str | None]:
 
 
 def acolhimento_valido(frase: str) -> bool:
-    """Conferência em código da frase do redator: curta, sem número, link, marcação, tema de lei nem promessa."""
-    if "\n" in frase or not 20 <= len(frase) <= 160 or not frase[0].isalpha():
+    """Conferência rígida da frase do redator, que aparece sem citação: uma frase genérica e impessoal.
+
+    Só letras, espaço e `, . ! ? -`; uma única frase de 20 a 120 caracteres, só a primeira letra maiúscula (sem nomes
+    nem siglas) e nenhuma palavra de dado, lei, comando, fonte, dinheiro ou pedido de dado pessoal.
+    """
+    if frase != frase.strip() or not 20 <= len(frase) <= 120 or not _FRASE_PERMITIDA.match(frase):
         return False
-    if any(c.isdigit() for c in frase) or _CARACTERES_PROIBIDOS & set(frase):
+    if not frase[0].isupper() or any(c.isupper() for c in frase[1:]):
         return False
     texto = unicodedata.normalize("NFKD", frase).encode("ascii", "ignore").decode().lower()
-    if any(marca in texto for marca in ("http", "www", "r$")) or _PROIBIDAS.search(texto):
-        return False
-    return verificar_entrada(frase) is None
+    return not _PROIBIDAS.search(texto) and verificar_entrada(frase) is None
 
 
 def linha_considerei(grupo: str, uf: str, salario_informado: float | None, *, estado_pedido: bool = False) -> str:

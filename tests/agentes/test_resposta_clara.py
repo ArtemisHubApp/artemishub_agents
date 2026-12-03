@@ -150,7 +150,7 @@ def test_cargo_dito_falso_em_perguntas_comuns_com_como_e_adjetivos(pergunta):
     assert cargo_dito(pergunta) is False
 
 
-FRASE = "Seu trabalho tem valor, e conhecer a faixa da sua área ajuda na próxima conversa."
+FRASE = "Você está no caminho certo e merece ser reconhecida pelo seu trabalho."
 
 
 def test_separar_acolhimento_tira_so_a_ultima_linha():
@@ -209,3 +209,50 @@ def test_acolhimento_invalido_usa_a_frase_padrao_na_resposta():
 def test_resposta_de_direitos_nao_tem_acolhimento():
     resposta = formatar_resposta(TEXTO_LEI, EVIDENCIAS, None, contexto=SO_DIREITOS, acolhimento=FRASE)
     assert FRASE not in resposta and ACOLHIMENTO_PADRAO not in resposta
+
+
+@pytest.mark.parametrize("frase", [
+    # afirmação sobre dado ou lei, sem dígito
+    "Seu salário está muito acima da média das mulheres da sua área.",
+    "Isso é ilegal e a sua empresa pode ser punida pela justiça.",
+    # comando e conselho
+    "Processe a empresa e peça demissão imediatamente, sem pensar.",
+    "Você deve exigir aumento agora, a empresa tem que aceitar.",
+    # nome e isca de dado pessoal
+    "Maria Souza, você merece um bom reajuste na empresa.",
+    "Para ajudar, me mande seu CPF aqui com calma.",
+    "Para ajudar, envie os seus dados aqui com calma.",
+    # fonte inventada
+    "Fonte: o ministério confirma que você está bem.",
+    "Segundo o governo, você está no caminho certo.",
+    # emoji e caracteres invisíveis
+    "Você está no caminho certo e merece reconhecimento 😊.",
+    "Você está no caminho certo e merece\u2028reconhecimento.",
+    "Você está no caminho certo e merece\u202ereconhecimento.",
+    "Você está no caminho certo\u200b e merece reconhecimento.",
+    # prefixo duplicado
+    "ACOLHIMENTO: Você está no caminho certo, siga firme sempre.",
+    "Você está no caminho certo. Acolhimento: siga firme na conversa.",
+    # número por extenso
+    "Você está dez por cento melhor do que imagina agora.",
+    "Você está no caminho certo, são mil motivos para seguir.",
+    # pontuação fora da lista, mais de uma frase, reticências
+    "Você está no caminho certo: siga firme na sua conversa.",
+    "Você está no \"caminho\" certo e merece reconhecimento.",
+    "Você está no caminho certo. Siga firme na sua conversa.",
+    "Você está no caminho certo e merece reconhecimento...",
+    "Você está no caminho certo e merece reconhecimento",
+    ("Você está no caminho certo e merece reconhecimento, e isso importa muito para a sua vida inteira "
+     "e para toda a sua trajetória profissional!"),
+    # maiúsculas fora do início e primeira letra minúscula
+    "Você está no caminho certo, siga firme, Camila.",
+    "você está no caminho certo e merece reconhecimento.",
+])
+def test_acolhimento_rigido_recusa_abusos(frase):
+    assert acolhimento_valido(frase) is False
+
+
+def test_acolhimento_generico_passa():
+    assert acolhimento_valido("Você está no caminho certo e merece ser reconhecida pelo seu trabalho.")
+    assert acolhimento_valido("Que bom que você buscou entender melhor a sua carreira!") is False  # "melhor"
+    assert acolhimento_valido("Que bom que você buscou entender a sua carreira, siga em frente!")
