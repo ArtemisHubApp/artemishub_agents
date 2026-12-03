@@ -41,7 +41,12 @@ from src.agentes.domain.modelos import (
     PedidoDeRascunho,
     Validacao,
 )
-from src.agentes.domain.resposta import MSG_FORA_DE_ESCOPO, formatar_abstencao, formatar_resposta
+from src.agentes.domain.resposta import (
+    MSG_FORA_DE_ESCOPO,
+    formatar_abstencao,
+    formatar_resposta,
+    mensagem_de_pergunta,
+)
 from src.agentes.domain.validacao import normalizar_citacoes, validar
 
 TEMA_IGUALDADE = "igualdade salarial entre mulheres e homens na mesma função"
@@ -64,6 +69,8 @@ class Estado(TypedDict, total=False):
     validacao: Validacao
     tentativas: int
     resposta_final: str
+    pergunta_ao_usuario: str | None  # texto fixo quando falta o cargo; vai direto para a resposta
+    pergunta_pendente: str | None
     passos: Annotated[list[str], operator.add]
 
 
@@ -111,7 +118,16 @@ def construir_grafo(
         if not uf and lembranca and lembranca.uf != "BR" and not intencao.fora_de_escopo:
             uf = lembranca.uf
             herdados.append("UF")
-        parametros = Parametros(termo, familia, nome, uf or "BR", extrair_salario(pergunta), ocupacao=ocupacao)
+        salario = extrair_salario(pergunta)
+        if salario is None and lembranca:
+            salario = lembranca.salario_informado  # só código usa o valor lembrado
+        parametros = Parametros(termo, familia, nome, uf or "BR", salario, ocupacao=ocupacao)
+        if intencao.salario and not familia:
+            pendente = "cargo" if uf else "cargo_uf"
+            return {"bloqueio": None, "intencao": intencao, "parametros": parametros, "tentativas": 0,
+                    "pergunta_pendente": pendente, "validacao": Validacao(True),  # texto fixo: nada a validar
+                    "pergunta_ao_usuario": mensagem_de_pergunta(salario_conhecido=salario is not None),
+                    "passos": [f"orquestrador: salário sem cargo reconhecido; pergunta {pendente.replace('_', ' e ')}"]}
         temas = [t for t, pedido in (("salário", intencao.salario), ("direitos", intencao.direitos)) if pedido]
         passo = f"orquestrador: intenção {' + '.join(temas) or 'fora de escopo'}"
         if intencao.salario:
@@ -131,7 +147,7 @@ def construir_grafo(
 
     def rotear_entrada(estado: Estado) -> str | list[str]:
         intencao = estado.get("intencao")
-        if estado.get("bloqueio") or intencao is None or intencao.fora_de_escopo:
+        if estado.get("bloqueio") or intencao is None or intencao.fora_de_escopo or estado.get("pergunta_ao_usuario"):
             return "resposta"
         return [no for no, ativo in (("pesquisa", intencao.direitos), ("analise_dados", intencao.salario)) if ativo]
 
@@ -197,6 +213,8 @@ def construir_grafo(
             texto = estado["bloqueio"]
         elif estado["intencao"].fora_de_escopo:
             texto = MSG_FORA_DE_ESCOPO
+        elif estado.get("pergunta_ao_usuario"):
+            texto = estado["pergunta_ao_usuario"]
         elif estado["validacao"].aprovado:
             texto = formatar_resposta(estado["rascunho"], estado.get("evidencias", []), estado.get("dados_salariais"))
         else:
@@ -205,12 +223,13 @@ def construir_grafo(
                 "passos": ["resposta: formatada pelo Orquestrador"]}
 
     def _lembrar(estado: Estado) -> Lembranca | None:
-        """Intenção, ocupação e UF da pergunta atendida; pergunta bloqueada ou fora de escopo não muda nada."""
+        """Intenção, ocupação, UF, salário informado e pendência; pergunta bloqueada ou fora de escopo não muda nada."""
         sessao, intencao, parametros = estado.get("sessao"), estado.get("intencao"), estado.get("parametros")
         if estado.get("bloqueio") or not intencao or intencao.fora_de_escopo:
             return None
         nova = Lembranca(intencao.salario, intencao.direitos, parametros.cbo_familia,
-                         parametros.cbo_familia_nome, parametros.ocupacao, parametros.uf)
+                         parametros.cbo_familia_nome, parametros.ocupacao, parametros.uf,
+                         estado.get("pergunta_pendente"), parametros.salario)
         if memoria and sessao:
             memoria.lembrar(sessao, nova)
         return nova

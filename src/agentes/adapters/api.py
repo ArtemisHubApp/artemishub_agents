@@ -14,7 +14,7 @@ import threading
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import asdict
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import FastAPI, HTTPException, Request
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError
@@ -76,6 +76,8 @@ class _Lembranca(_Contrato):
     cbo_familia_nome: Annotated[Texto, Field(max_length=200)] | None
     ocupacao: Annotated[Texto, Field(max_length=200)] | None
     uf: Annotated[Texto, Field(max_length=2)] | None
+    pergunta_pendente: Literal["cargo", "uf", "cargo_uf"] | None = None  # lembranças antigas não têm
+    salario_informado: float | None = None
 
 
 class _Curriculo(_Contrato):
@@ -128,25 +130,35 @@ def _limpo(texto: str) -> str:
     return texto.replace("\x00", "").encode("utf-8", "ignore").decode("utf-8")
 
 
-def _resposta(estado: Estado, trace_id: str | None) -> dict[str, Any]:
+CAMPOS_ESTENDIDOS = ("pergunta_pendente", "salario_informado")
+
+
+def _lembranca_do_contrato(lembranca: Lembranca | None, estendida: bool) -> dict[str, Any] | None:
+    """Sem `estendida`, os campos novos ficam de fora: o backend atual recusa chave que ele não conhece."""
+    if not lembranca:
+        return None
+    campos = asdict(lembranca)
+    return campos if estendida else {k: v for k, v in campos.items() if k not in CAMPOS_ESTENDIDOS}
+
+
+def _resposta(estado: Estado, trace_id: str | None, lembranca_estendida: bool = False) -> dict[str, Any]:
     scores = {nome: valor for nome, valor, _ in scores_do_resultado(estado)}
     texto = cortar_resposta(_limpo(estado["resposta_final"]), MAX_RESPOSTA)
     if not texto.strip():
         raise ValueError("resposta vazia")
-    lembranca = estado.get("lembranca_nova")
     return {
         "resposta": texto,
         "aprovada": bool(scores["validacao_aprovada"]),
         "bloqueada": bool(scores["bloqueada"]),
         "fora_de_escopo": bool(scores["fora_de_escopo"]),
-        "lembranca": asdict(lembranca) if lembranca else None,
+        "lembranca": _lembranca_do_contrato(estado.get("lembranca_nova"), lembranca_estendida),
         "trace_id": trace_id,
         "passos": [_limpo(passo) for passo in estado.get("passos", [])],
     }
 
 
 def criar_app(responder: Responder, token: str, *, saude: dict[str, bool], max_simultaneos: int = MAX_SIMULTANEOS,
-              ao_desligar: Callable[[], None] | None = None) -> FastAPI:
+              ao_desligar: Callable[[], None] | None = None, lembranca_estendida: bool = False) -> FastAPI:
     if len(token) < TOKEN_MINIMO:
         raise RuntimeError(f"ARTEMIS_AGENTS_TOKEN precisa de pelo menos {TOKEN_MINIMO} caracteres")
 
@@ -183,7 +195,7 @@ def criar_app(responder: Responder, token: str, *, saude: dict[str, bool], max_s
                 raise HTTPException(422, "pedido inválido") from None
             try:
                 resultado = await run_in_threadpool(responder, pedido)
-                return resultado if isinstance(resultado, dict) else _resposta(*resultado)
+                return resultado if isinstance(resultado, dict) else _resposta(*resultado, lembranca_estendida)
             except Exception as erro:  # a mensagem pode citar a pergunta: só o tipo vai para o log
                 log.error("Falha ao responder: %s", type(erro).__name__)
                 raise HTTPException(500, "erro interno") from None
@@ -224,8 +236,12 @@ def montar_app() -> FastAPI:
     rastreio = isinstance(rastreador, LangfuseRastreador)
     saude = {"rag": _rag_responde(buscador), "llm": usa_llm, "rastreio": rastreio}
     analista = analista_de_ambiente(timeout=LLM_LIMITE_S)
+    # só ligar depois que o backend aceitar `pergunta_pendente` e `salario_informado` na lembrança
+    ligada = os.getenv("ARTEMIS_LEMBRANCA_ESTENDIDA", "").strip().lower()
+    lembranca_estendida = ligada in ("1", "true", "sim", "yes", "on")
     return criar_app(responder_com_grafo(grafo, rastreador, contexto, analista), token, saude=saude,
-                     ao_desligar=rastreador.cliente.flush if rastreio else None)
+                     ao_desligar=rastreador.cliente.flush if rastreio else None,
+                     lembranca_estendida=lembranca_estendida)
 
 
 def __getattr__(nome: str):  # `uvicorn src.agentes.adapters.api:app` monta a app só quando é pedida

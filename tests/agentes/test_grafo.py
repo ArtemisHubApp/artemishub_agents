@@ -8,7 +8,7 @@ from src.agentes.application.portas import FonteIndisponivel
 from src.agentes.domain.guardrail import MSG_INJECAO
 from src.agentes.domain.modelos import Intencao
 from src.agentes.domain.rascunho import rascunho_padrao
-from src.agentes.domain.resposta import MSG_FORA_DE_ESCOPO
+from src.agentes.domain.resposta import MSG_FORA_DE_ESCOPO, mensagem_de_pergunta
 from tests.agentes.test_dominio import DADOS, EVIDENCIAS, PERGUNTA_DEMO
 
 OCUPACAO = {"cbo": "212405", "cbo_nome": "Analista de desenvolvimento de sistemas", "cbo_familia": "2124",
@@ -129,8 +129,23 @@ def test_rag_indisponivel_segue_so_com_salarios():
 
 def test_ocupacao_desconhecida_nao_inventa_numero():
     estado, _, consulta, _ = _rodar("Quanto ganha uma astronauta no DF e quais são meus direitos?")
-    assert consulta.consultas == [] and estado["dados_salariais"] is None
+    assert consulta.consultas == [] and estado.get("dados_salariais") is None
     assert "R$" not in estado["resposta_final"]
+
+
+def test_dev_chega_na_consulta_como_desenvolvimento_de_sistemas():
+    _, _, consulta, _ = _rodar("sou dev e ganho 5000, eh justo?")
+    assert consulta.grupos_buscados == [(("desenvolvimento",), ("sistemas",))]
+
+
+def test_salario_sem_cargo_pergunta_sem_redator_e_sem_dados_da_rais():
+    estado, buscador, consulta, redator = _rodar("Quanto ganha uma mulher em SP?")
+    assert estado["resposta_final"] == mensagem_de_pergunta(salario_conhecido=False)
+    assert "qual é o seu cargo e em que estado você trabalha?" in estado["resposta_final"]
+    assert redator.pedidos == [] and buscador.chamadas == [] and consulta.consultas == []
+    assert "**Fontes**" not in estado["resposta_final"] and "RAIS" not in estado["resposta_final"]
+    assert estado["validacao"].aprovado
+    assert [p.split(":")[0] for p in estado["passos"]] == ["orquestrador", "resposta"]
 
 
 def test_citacao_combinada_do_llm_e_normalizada_e_aparece_nas_fontes():

@@ -229,3 +229,49 @@ def test_curriculo_fora_do_contrato_e_422(curriculo):
         validar("pedido", corpo)
     r = Montagem().enviar(corpo)
     assert r.status_code == 422 and "aaaa" not in r.text
+
+
+NOVOS = {"pergunta_pendente": "cargo", "salario_informado": 6000.0}
+ANTIGA = {"salario": True, "direitos": False, "cbo_familia": None, "cbo_familia_nome": None,
+          "ocupacao": None, "uf": None}
+
+
+def _pergunta_de_salario_sem_cargo(montagem, **extras):
+    return montagem.enviar(pedido(pergunta="Quanto ganha uma mulher em SP? Eu ganho R$ 6.000", **extras)).json()
+
+
+def test_resposta_sem_a_variavel_nao_traz_os_campos_novos_na_lembranca():
+    r = _pergunta_de_salario_sem_cargo(Montagem())
+    validar("resposta", r)
+    assert r["aprovada"] is True and "pergunta_pendente" not in r["lembranca"]
+    assert "salario_informado" not in r["lembranca"]
+
+
+def test_resposta_com_a_variavel_traz_os_campos_novos():
+    r = _pergunta_de_salario_sem_cargo(Montagem(lembranca_estendida=True))
+    validar("resposta", r)
+    assert r["lembranca"]["pergunta_pendente"] == "cargo" and r["lembranca"]["salario_informado"] == 6000.0
+    assert r["bloqueada"] is False and r["fora_de_escopo"] is False
+
+
+def test_pedido_com_lembranca_antiga_sem_os_campos_novos_continua_valido():
+    corpo = pedido(pergunta="e no DF?", lembranca=ANTIGA)
+    validar("pedido", corpo)
+    assert Montagem().enviar(corpo).status_code == 200
+    com_novos = pedido(pergunta="e no DF?", lembranca={**ANTIGA, **NOVOS})
+    validar("pedido", com_novos)
+    assert Montagem().enviar(com_novos).status_code == 200
+
+
+@pytest.mark.parametrize("pendente", ["cargo", "uf", "cargo_uf", None])
+def test_schema_aceita_lembranca_com_e_sem_pergunta_pendente(pendente):
+    validar("lembranca", ANTIGA)
+    validar("lembranca", {**ANTIGA, "pergunta_pendente": pendente, "salario_informado": None})
+    validar("lembranca", {**ANTIGA, "pergunta_pendente": pendente, "salario_informado": 5000.5})
+
+
+def test_schema_recusa_pergunta_pendente_desconhecida():
+    with pytest.raises(jsonschema.ValidationError):
+        validar("lembranca", {**ANTIGA, "pergunta_pendente": "nome"})
+    r = Montagem().enviar(pedido(lembranca={**ANTIGA, "pergunta_pendente": "nome"}))
+    assert r.status_code == 422
