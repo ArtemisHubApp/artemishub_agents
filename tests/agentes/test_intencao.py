@@ -149,3 +149,17 @@ def test_desenvolvedor_sozinho_aponta_para_desenvolvimento_de_sistemas(pergunta)
 def test_desenvolvedor_web_mantem_a_ocupacao_original():
     grupos = grupos_de_ocupacao("quanto ganha uma desenvolvedora web?")
     assert [g[0] for g in grupos] == ["desenvolvedora", "web"]
+
+
+@pytest.mark.parametrize("cargo", ["desenvolvedor de sistemas", "desenvolvedora de sistemas",
+                                   "desenvolvedores de software", "desenvolvedoras de software",
+                                   "desenvolvedor de sistema"])
+def test_desenvolvedor_de_sistemas_ou_software_aponta_para_desenvolvimento_de_sistemas(cargo):
+    assert grupos_de_ocupacao(cargo) == (("desenvolvimento",), ("sistemas",))
+
+
+@pytest.mark.parametrize("cargo, primeiras", [("desenvolvedor web", ["desenvolvedor", "web"]),
+                                              ("desenvolvedora de jogos", ["desenvolvedora", "jogos"]),
+                                              ("analista de sistemas", ["analista", "sistemas"])])
+def test_outras_ocupacoes_com_desenvolvedor_ou_sistemas_ficam_como_estao(cargo, primeiras):
+    assert [g[0] for g in grupos_de_ocupacao(cargo)] == primeiras

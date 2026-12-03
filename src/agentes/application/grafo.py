@@ -9,8 +9,9 @@ from __future__ import annotations
 
 import logging
 import operator
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict, replace
+from types import MappingProxyType
 from typing import Annotated, Any, TypedDict
 
 from langchain_core.runnables import RunnableConfig
@@ -64,20 +65,20 @@ MAX_ANTERIORES = 3  # perguntas anteriores da usuária que o classificador vê
 
 # Destinos que terminam com texto fixo do código, sem redator, RAIS nem fontes.
 # "curriculo" é só o marcador (a API roda a análise); "negociacao" é o gancho até o subgrafo do #89.
-TEXTO_DO_DESTINO: dict[str, str] = {
+TEXTO_DO_DESTINO: Mapping[Destino, str] = MappingProxyType({
     "curriculo": "",
     "anexar_curriculo": MSG_ANEXAR_CURRICULO,
     "negociacao": MSG_NEGOCIACAO_INDISPONIVEL,
-}
+})
 # Para onde cada destino vai depois do orquestrador ("consulta" abre pesquisa ∥ analise_dados).
 # Quando o subgrafo da negociação existir, basta trocar a linha "negociacao" pelo nó dele.
-SAIDA_DO_DESTINO: dict[str, str] = {
+SAIDA_DO_DESTINO: Mapping[Destino, str] = MappingProxyType({
     "curriculo": "resposta",
     "anexar_curriculo": "resposta",
     "negociacao": "resposta",
     "perguntar": "resposta",
     "fora_de_escopo": "resposta",
-}
+})
 _LEMBRAVEIS = ("consulta", "perguntar")  # os demais destinos não mudam a memória
 
 log = logging.getLogger(__name__)
@@ -142,7 +143,7 @@ def construir_grafo(
     def classificar(estado: Estado, config: RunnableConfig) -> dict[str, Any]:
         """Grava só a `leitura`. Sem classificador ou com o modo desligado, a das regras (o comportamento de sempre)."""
         regras = leitura_das_regras(estado["pergunta"])
-        if modo == "desligada" or classificador is None:
+        if modo not in ("ligada", "sombra") or classificador is None:  # valor desconhecido vale desligada
             return {"leitura": regras}
         # o rastreio nunca recebe a pergunta nem o valor do salário (o guardrail já registra a pergunta)
         entrada = {"modo": modo, "perguntas_anteriores": len(estado.get("historico", []))}

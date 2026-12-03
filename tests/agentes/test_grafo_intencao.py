@@ -34,12 +34,12 @@ class ClassificadorFake:
 
 
 class ConsultaComDesenvolvedor(ConsultaFake):
-    """Como a ConsultaFake, mas "desenvolvedor" também cai na família 2124."""
+    """Como a ConsultaFake, mas "desenvolvimento" também cai na família 2124."""
 
     def buscar_ocupacao_por_grupos(self, grupos):
         self.grupos_buscados.append(grupos)
         variantes = {v for grupo in grupos for v in grupo}
-        return [OCUPACAO] if variantes & {"analista", "desenvolvedor"} else []
+        return [OCUPACAO] if variantes & {"analista", "desenvolvimento"} else []
 
 
 class RastreadorGravador:
@@ -72,7 +72,7 @@ def test_gria_e_erro_de_digitacao_com_llm():
     classificador = ClassificadorFake(_leitura("salario", cargo="desenvolvedor de sistemas", salario=5000.0))
     estado, _, consulta, _ = _rodar("sou dev e ganho 5000, eh justo?", classificador,
                                     consulta=ConsultaComDesenvolvedor())
-    assert consulta.grupos_buscados == [(("desenvolvedor",), ("sistemas",))]
+    assert consulta.grupos_buscados == [(("desenvolvimento",), ("sistemas",))]  # o mesmo apelido de "dev"
     assert consulta.consultas == [("2124", "BR", 5000.0)]
     assert estado["destino"] == "consulta" and not estado.get("pergunta_ao_usuario")
     assert estado["leitura"].origem == "llm" and estado["validacao"].aprovado
@@ -258,3 +258,20 @@ def test_llm_herda_a_ocupacao_da_lembranca_como_as_regras():
     classificador = ClassificadorFake(_leitura("salario", uf="DF"))
     estado, _, consulta, _ = _rodar("e no DF?", classificador, lembranca=lembranca)
     assert consulta.consultas == [("2124", "DF", None)] and estado["destino"] == "consulta"
+
+
+def test_cargo_do_llm_desenvolvedor_de_sistemas_cai_em_2124_no_catalogo_real():
+    from src.agentes.adapters.salarios_rais import ConsultaRais
+
+    classificador = ClassificadorFake(_leitura("salario", cargo="desenvolvedor de sistemas", salario=5000.0))
+    estado, *_ = _rodar("sou dev e ganho 5000, eh justo?", classificador, consulta=ConsultaRais())
+    assert estado["destino"] == "consulta" and estado["parametros"].cbo_familia == "2124"
+
+
+@pytest.mark.parametrize("modo", ["xyz", "LIGADA", ""])
+def test_modo_desconhecido_vale_desligada_e_nao_chama_o_classificador(modo):
+    classificador = ClassificadorFake(_leitura("negociacao"))
+    estado, _, consulta, _ = _rodar(PERGUNTA_DEMO, classificador, modo=modo)
+    assert classificador.chamadas == [] and estado["leitura"].origem == "regras"
+    assert consulta.consultas == [("2124", "DF", None)]
+    assert not any(p.startswith("classificar") for p in estado["passos"])

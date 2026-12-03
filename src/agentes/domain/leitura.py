@@ -84,7 +84,10 @@ def _cargo(valor: object) -> str | None:
     if not isinstance(valor, str):
         return None
     limpo = valor.strip()
-    return limpo if limpo and len(limpo) <= MAX_CARGO else None
+    # cargo com dígito pode ser um salário ecoado: descartado para nunca chegar a passos ou rastreio
+    if not limpo or len(limpo) > MAX_CARGO or any(c.isdigit() for c in limpo):
+        return None
+    return limpo
 
 
 def _uf(valor: object) -> str | None:

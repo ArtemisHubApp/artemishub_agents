@@ -109,3 +109,8 @@ def test_inteiro_gigante_vira_none_sem_estourar():
 def test_campos_malformados_degradam_sem_estourar(bruto, campo, esperado):
     leitura = validar_leitura(bruto)
     assert leitura is not None and getattr(leitura, campo) == esperado
+
+
+def test_cargo_com_digitos_e_descartado():
+    assert validar_leitura({"assuntos": ["salario"], "cargo": "analista 5000"}).cargo is None
+    assert validar_leitura({"assuntos": ["salario"], "cargo": "dev R$ 7.500"}).cargo is None
