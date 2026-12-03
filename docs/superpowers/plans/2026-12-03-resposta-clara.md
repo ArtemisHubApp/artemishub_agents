@@ -28,3 +28,17 @@
 ### Task 3: documentação
 **Arquivos:** `docs/multiagentes.md`, README (se citar o formato da resposta).
 - [ ] Documentar a ordem das seções, a linha "Considerei", a sugestão (lista fechada), o texto de pergunta de volta e que o prompt novo do redator vive só no Langfuse (`staging`); conferir nomes no código; commit `docs: resposta clara, Considerei e próxima pergunta (#96)`.
+
+## Acréscimos de 03/12 (decisão da Amanda: texto aprovado)
+
+### Task 4: linha acolhedora fixa e oferta em pergunta
+**Arquivos:** `src/agentes/domain/resposta.py`, `src/agentes/application/grafo.py`, `tests/agentes/test_resposta_clara.py`.
+- [ ] Depois do texto do redator e antes de "Considerei", em respostas de salário com dados suficientes, uma linha fixa **vinda do código, sem citação**: `Conhecer esse número ajuda na sua próxima conversa de salário ou reajuste. Cada trajetória profissional é única, e reconhecer o valor do próprio trabalho é um passo importante.` A sugestão final deixa de ser `**Que tal perguntar:** “…”` e vira uma **oferta em pergunta**, da mesma lista fechada: depois de salário, `Quer que eu mostre o que a lei diz sobre receber menos que um colega na mesma função?`; depois de direitos, `Quer que eu mostre quanto se ganha na sua área?`.
+- [ ] Testes: `test_linha_acolhedora_so_em_resposta_de_salario`, `test_linha_acolhedora_vem_depois_do_texto_e_antes_do_considerei`, `test_oferta_em_pergunta_depois_de_salario`, `test_oferta_em_pergunta_depois_de_direitos`, `test_sem_oferta_em_mista_pergunta_abstencao_e_fora_de_escopo`.
+- [ ] Commit `feat: linha acolhedora e oferta em pergunta na resposta (#96)`.
+
+### Task 5: "sim" e "não" depois de uma oferta
+**Arquivos:** `src/agentes/adapters/api.py` (histórico), `src/agentes/application/grafo.py`, `src/agentes/domain/` (função pura nova), testes.
+- [ ] Sem guardar estado novo: se a **última resposta da Artemis** no histórico termina com uma das ofertas da lista fechada e a mensagem da usuária é uma afirmação curta ("sim", "quero", "pode", "claro", "por favor", com variações de acento e pontuação), a pergunta passa a ser a pergunta oferecida (a de direitos sobre receber menos que um colega na mesma função, ou a de quanto se ganha na área, que cai no pedido de cargo e estado). Se for uma negativa curta ("não", "agora não"), responde algo curto e acolhedor, sem consultar dados, e deixa a porta aberta. Qualquer outra mensagem segue o fluxo normal. Hoje um "sim" sozinho repete a resposta de salário.
+- [ ] Testes: `test_sim_depois_da_oferta_de_direitos_abre_a_pergunta_de_direitos`, `test_sim_depois_da_oferta_de_salario_pede_cargo_e_estado`, `test_nao_depois_da_oferta_agradece_sem_consultar_dados`, `test_sim_sem_oferta_anterior_segue_o_fluxo_normal`, `test_afirmacoes_com_acento_e_pontuacao`, `test_so_a_ultima_resposta_conta`, `test_o_texto_do_historico_nao_vira_instrucao` (um texto de resposta antigo que imite a oferta, vindo de fora do sistema, não é reconhecido porque só a lista fechada e o final exato valem).
+- [ ] Commit `feat: sim e não depois de uma oferta da Artemis (#96)`.
