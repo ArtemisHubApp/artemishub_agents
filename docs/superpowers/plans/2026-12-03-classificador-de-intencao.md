@@ -34,7 +34,7 @@
 
 ---
 
-### Tarefa 1: `Leitura`, validação e leitura por regras
+### Task 1: `Leitura`, validação e leitura por regras
 
 **Arquivos:**
 - Criar: `src/agentes/domain/leitura.py`
@@ -50,7 +50,7 @@
 - [ ] **Passo 4:** mesmo comando → passa.
 - [ ] **Passo 5:** commit `feat: leitura da intenção com esquema fechado (#86)`.
 
-### Tarefa 2: tabela de destinos
+### Task 2: tabela de destinos
 
 **Arquivos:**
 - Criar: `src/agentes/domain/destinos.py`
@@ -70,7 +70,7 @@ Precedência, do primeiro que valer: `curriculo` com `tem_curriculo` → `curric
 - [ ] **Passo 4:** rodar e ver passar.
 - [ ] **Passo 5:** commit `feat: tabela de destinos do Orquestrador (#86)`.
 
-### Tarefa 3: porta e adaptador do LLM
+### Task 3: porta e adaptador do LLM
 
 **Arquivos:**
 - Modificar: `src/agentes/application/portas.py` (porta `ClassificadorDeIntencao`)
@@ -87,7 +87,7 @@ Precedência, do primeiro que valer: `curriculo` com `tem_curriculo` → `curric
 - [ ] **Passo 4:** rodar e ver passar.
 - [ ] **Passo 5:** commit `feat: classificador de intenção por LLM com prompt no Langfuse (#86)`.
 
-### Tarefa 4: nós `guardrail` e `classificar`, orquestrador e roteamento
+### Task 4: nós `guardrail` e `classificar`, orquestrador e roteamento
 
 **Arquivos:**
 - Modificar: `src/agentes/application/grafo.py` (Estado, nós, `construir_grafo`, `responder`)
@@ -105,7 +105,7 @@ Fluxo: `START → guardrail → classificar → orquestrador → (pesquisa ∥ a
 - [ ] **Passo 4:** `uv run pytest -q` completo → tudo passa.
 - [ ] **Passo 5:** commit `feat: nó classificar e roteamento por destinos no grafo (#86)`.
 
-### Tarefa 5: lembrança com `pergunta_pendente`, contrato e API
+### Task 5: lembrança com `pergunta_pendente`, contrato e API
 
 **Arquivos:**
 - Modificar: `src/agentes/domain/modelos.py` (`Lembranca.pergunta_pendente: Literal["cargo", "uf", "cargo_uf"] | None = None`)
@@ -121,7 +121,7 @@ Fluxo: `START → guardrail → classificar → orquestrador → (pesquisa ∥ a
 - [ ] **Passo 4:** `uv run pytest -q` → passa.
 - [ ] **Passo 5:** commit `feat: pergunta pendente na lembrança e currículo pelo marcador do grafo (#86)`. No PR, abrir issue de acompanhamento no `artemishub_backend` para guardar e devolver o campo, e fazer o teste de contrato do lado dele.
 
-### Tarefa 6: avaliação antes e depois
+### Task 6: avaliação antes e depois
 
 **Arquivos:**
 - Criar: `avaliacao/intencao/medir.py`, `avaliacao/intencao/README.md`, `avaliacao/intencao/casos_da_amanda.jsonl`
@@ -137,7 +137,7 @@ Fluxo: `START → guardrail → classificar → orquestrador → (pesquisa ∥ a
 - [ ] **Passo 4:** rodar e ver passar.
 - [ ] **Passo 5:** commit `test: avaliação da intenção no golden set, antes e depois (#86)`.
 
-### Tarefa 7: documentação do repo (arquitetura multiagente)
+### Task 7: documentação do repo (arquitetura multiagente)
 
 **Arquivos:**
 - Modificar: `docs/multiagentes.md` (fonte principal da arquitetura), `README.md`, `.env.example`
@@ -157,7 +157,7 @@ No `README.md`: a tabela "Agentes previstos" (Orquestrador), o mermaid de integr
 - [ ] **Passo 2:** conferir que os nomes de nós, campos e variáveis da doc batem com o código (`grep` dos nomes em `src/`), e rodar `uv run pytest -q` → passa.
 - [ ] **Passo 3:** commit `docs: arquitetura multiagente com o classificador de intenção (#86)`.
 
-### Tarefa 8: ADR-015 e site, no `artemishub_docs` (PR separado)
+### Task 8: ADR-015 e site, no `artemishub_docs` (PR separado)
 
 **Arquivos (repo `artemishub_docs`):**
 - Criar: `docs/adr/015-leitura-de-intencao-por-llm.md` (formato do ADR-002; status "proposto")
