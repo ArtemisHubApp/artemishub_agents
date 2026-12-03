@@ -1,12 +1,16 @@
-"""Grafo LangGraph do protótipo: Orquestrador → (Pesquisa ∥ Análise/dados) → Análise/síntese → Validação → resposta.
+"""Grafo LangGraph do protótipo: Guardrail → Classificar → Orquestrador → (Pesquisa ∥ Análise/dados) → Análise/síntese
+→ Validação → resposta.
 
-O roteamento é código, nunca decisão do LLM. Cada nó escreve só nos seus campos do estado.
+O LLM, quando ligado, só lê a pergunta (`classificar`); o roteamento é código (`decidir_destino`).
+Cada nó escreve só nos seus campos do estado.
 """
 
 from __future__ import annotations
 
+import logging
 import operator
-from dataclasses import asdict
+from collections.abc import Sequence
+from dataclasses import asdict, replace
 from typing import Annotated, Any, TypedDict
 
 from langchain_core.runnables import RunnableConfig
@@ -14,6 +18,7 @@ from langgraph.graph import END, START, StateGraph
 
 from src.agentes.application.portas import (
     BuscadorDeDireitos,
+    ClassificadorDeIntencao,
     ConsultaSalarial,
     FonteIndisponivel,
     MemoriaDaConversa,
@@ -21,17 +26,20 @@ from src.agentes.application.portas import (
     RastreadorNulo,
     Redator,
 )
+from src.agentes.domain.destinos import (
+    MSG_ANEXAR_CURRICULO,
+    MSG_NEGOCIACAO_INDISPONIVEL,
+    Destino,
+    decidir_destino,
+)
 from src.agentes.domain.guardrail import verificar_entrada
 from src.agentes.domain.intencao import (
     compara_pagamento,
     conceitos_da_comparacao,
-    extrair_salario,
-    extrair_uf,
     grupos_de_ocupacao,
-    interpretar,
     nome_cobre,
-    termo_de_ocupacao,
 )
+from src.agentes.domain.leitura import Leitura, ModoIntencao, leitura_das_regras
 from src.agentes.domain.modelos import (
     DadosSalariais,
     Evidencia,
@@ -52,6 +60,27 @@ from src.agentes.domain.validacao import normalizar_citacoes, validar
 TEMA_IGUALDADE = "igualdade salarial entre mulheres e homens na mesma função"
 TOP_K = 5
 MAX_TENTATIVAS = 2  # a primeira e mais uma, se a Validação reprovar
+MAX_ANTERIORES = 3  # perguntas anteriores da usuária que o classificador vê
+
+# Destinos que terminam com texto fixo do código, sem redator, RAIS nem fontes.
+# "curriculo" é só o marcador (a API roda a análise); "negociacao" é o gancho até o subgrafo do #89.
+TEXTO_DO_DESTINO: dict[str, str] = {
+    "curriculo": "",
+    "anexar_curriculo": MSG_ANEXAR_CURRICULO,
+    "negociacao": MSG_NEGOCIACAO_INDISPONIVEL,
+}
+# Para onde cada destino vai depois do orquestrador ("consulta" abre pesquisa ∥ analise_dados).
+# Quando o subgrafo da negociação existir, basta trocar a linha "negociacao" pelo nó dele.
+SAIDA_DO_DESTINO: dict[str, str] = {
+    "curriculo": "resposta",
+    "anexar_curriculo": "resposta",
+    "negociacao": "resposta",
+    "perguntar": "resposta",
+    "fora_de_escopo": "resposta",
+}
+_LEMBRAVEIS = ("consulta", "perguntar")  # os demais destinos não mudam a memória
+
+log = logging.getLogger(__name__)
 
 
 class Estado(TypedDict, total=False):
@@ -72,6 +101,10 @@ class Estado(TypedDict, total=False):
     pergunta_ao_usuario: str | None  # texto fixo quando falta o cargo; vai direto para a resposta
     pergunta_pendente: str | None
     salario_a_lembrar: float | None  # o da pergunta ou o lembrado; só código usa
+    leitura: Leitura  # escrita só pelo nó `classificar`
+    historico: list[str]  # perguntas anteriores da usuária, no máximo MAX_ANTERIORES
+    tem_curriculo: bool  # o texto do currículo nunca entra no estado
+    destino: Destino
     passos: Annotated[list[str], operator.add]
 
 
@@ -81,25 +114,70 @@ def construir_grafo(
     redator: Redator,
     rastreador: Rastreador | None = None,
     memoria: MemoriaDaConversa | None = None,
+    classificador: ClassificadorDeIntencao | None = None,
+    modo: ModoIntencao = "desligada",
 ) -> Any:
     """Monta e compila o grafo. As dependências chegam prontas (a montagem fica em `demo.py`)."""
     rastreio = rastreador or RastreadorNulo()
 
-    def orquestrador(estado: Estado) -> dict[str, Any]:
+    def _lembranca(estado: Estado) -> Lembranca | None:
+        """A lembrança que veio no pedido ou, sem ela, a da memória da sessão."""
+        lembranca, sessao = estado.get("lembranca"), estado.get("sessao")
+        if lembranca is None and memoria and sessao:
+            lembranca = memoria.recuperar(sessao)
+        return lembranca
+
+    def guardrail(estado: Estado) -> dict[str, Any]:
         pergunta = estado["pergunta"]
         with rastreio.etapa("verificar-entrada", "guardrail", {"pergunta": pergunta}) as etapa:
             bloqueio = verificar_entrada(pergunta)
             etapa.registrar({"bloqueada": bloqueio is not None, "mensagem": bloqueio})
         if bloqueio:
             return {"bloqueio": bloqueio, "passos": ["orquestrador: pergunta bloqueada pelo guardrail"]}
-        sessao = estado.get("sessao")
-        lembranca = estado.get("lembranca")
-        if lembranca is None and memoria and sessao:
-            lembranca = memoria.recuperar(sessao)
-        intencao, uf, termo = interpretar(pergunta), extrair_uf(pergunta), termo_de_ocupacao(pergunta)
-        grupos_ocupacao = grupos_de_ocupacao(pergunta)
+        return {"bloqueio": None}
+
+    def rotear_guardrail(estado: Estado) -> str:
+        return "resposta" if estado.get("bloqueio") else "classificar"
+
+    def classificar(estado: Estado, config: RunnableConfig) -> dict[str, Any]:
+        """Grava só a `leitura`. Sem classificador ou com o modo desligado, a das regras (o comportamento de sempre)."""
+        regras = leitura_das_regras(estado["pergunta"])
+        if modo == "desligada" or classificador is None:
+            return {"leitura": regras}
+        # o rastreio nunca recebe a pergunta nem o valor do salário (o guardrail já registra a pergunta)
+        entrada = {"modo": modo, "perguntas_anteriores": len(estado.get("historico", []))}
+        with rastreio.etapa("classificar-intencao", "evaluator", entrada) as etapa:
+            do_llm = _ler_com_llm(estado, config)
+            usada = do_llm if modo == "ligada" and do_llm else regras
+            saida: dict[str, Any] = {"origem": usada.origem, "leitura_llm": _resumo(do_llm)}
+            if modo == "sombra":
+                saida["divergencias"] = _divergencias(do_llm, regras) if do_llm else None
+            etapa.registrar(saida, {"intencao_origem": usada.origem, "modo": modo})
+        if usada.origem == "llm":
+            passo = "classificar: leitura do LLM"
+        else:
+            passo = f"classificar: leitura por regras ({'sombra' if modo == 'sombra' else 'reserva'})"
+        return {"leitura": usada, "passos": [passo]}
+
+    def _ler_com_llm(estado: Estado, config: RunnableConfig) -> Leitura | None:
+        """A leitura do LLM, ou None se ele falhar de qualquer jeito: o pedido nunca cai por causa dele."""
+        try:
+            return classificador.classificar(estado["pergunta"], estado.get("historico", []),
+                                             _lembranca(estado), config)
+        except Exception as erro:  # qualquer falha (cota, tempo, bug) vira reserva por regras
+            log.warning("classificador de intenção falhou (%s); leitura por regras", type(erro).__name__)
+            return None
+
+    def orquestrador(estado: Estado) -> dict[str, Any]:
+        pergunta, leitura = estado["pergunta"], estado["leitura"]
+        lembranca = _lembranca(estado)
+        intencao = Intencao(salario="salario" in leitura.assuntos, direitos="direitos" in leitura.assuntos)
+        uf, termo = leitura.uf, leitura.cargo or ""
+        # nas regras, os grupos saem da pergunta (como sempre); no LLM, do cargo que ele leu
+        grupos_ocupacao = grupos_de_ocupacao(pergunta if leitura.origem == "regras" else termo)
         achadas = []
         if termo and (intencao.salario or lembranca):
+            # conferência na CBO: cargo que não bate com nada não vira ocupação
             achadas = (consulta.buscar_ocupacao_por_grupos(grupos_ocupacao) if grupos_ocupacao
                        else consulta.buscar_ocupacao(termo))
         herdados: list[str] = []
@@ -119,20 +197,25 @@ def construir_grafo(
         if not uf and lembranca and lembranca.uf != "BR" and not intencao.fora_de_escopo:
             uf = lembranca.uf
             herdados.append("UF")
-        salario = extrair_salario(pergunta)
+        salario = leitura.salario_informado
         a_lembrar = salario if salario is not None else lembranca.salario_informado if lembranca else None
         # o salário lembrado só vale para a mesma ocupação (ou para a resposta ao que foi perguntado)
         mesma_ocupacao = bool(familia) and lembranca is not None and familia == lembranca.cbo_familia
         if salario is None and lembranca and (lembranca.pergunta_pendente or mesma_ocupacao):
             salario = lembranca.salario_informado
         parametros = Parametros(termo, familia, nome, uf or "BR", salario, ocupacao=ocupacao)
-        if intencao.salario and not intencao.direitos and not familia:
+        destino = decidir_destino(_com_intencao(leitura, intencao), tem_curriculo=estado.get("tem_curriculo", False),
+                                  cargo_reconhecido=bool(familia))
+        base = {"bloqueio": None, "intencao": intencao, "parametros": parametros, "tentativas": 0,
+                "destino": destino}
+        if destino == "perguntar":
             pendente = "cargo" if uf else "cargo_uf"
-            return {"bloqueio": None, "intencao": intencao, "parametros": parametros, "tentativas": 0,
-                    "pergunta_pendente": pendente, "salario_a_lembrar": a_lembrar,
+            return {**base, "pergunta_pendente": pendente, "salario_a_lembrar": a_lembrar,
                     "validacao": Validacao(True),  # texto fixo: nada a validar
                     "pergunta_ao_usuario": mensagem_de_pergunta(salario_conhecido=a_lembrar is not None),
                     "passos": [f"orquestrador: salário sem cargo reconhecido; pergunta {pendente.replace('_', ' e ')}"]}
+        if destino in TEXTO_DO_DESTINO:
+            return {**base, "validacao": Validacao(True), "passos": [f"orquestrador: destino {destino}"]}
         temas = [t for t, pedido in (("salário", intencao.salario), ("direitos", intencao.direitos)) if pedido]
         passo = f"orquestrador: intenção {' + '.join(temas) or 'fora de escopo'}"
         if intencao.salario:
@@ -140,8 +223,7 @@ def construir_grafo(
             passo += f"; ocupação {ocupacao or termo} ({familia_texto}), UF {parametros.uf}"
         if herdados:
             passo += f" ({', '.join(herdados)} {'lembradas' if len(herdados) > 1 else 'lembrada'} da conversa)"
-        return {"bloqueio": None, "intencao": intencao, "parametros": parametros, "tentativas": 0,
-                "salario_a_lembrar": a_lembrar, "passos": [passo]}
+        return {**base, "salario_a_lembrar": a_lembrar, "passos": [passo]}
 
     def _ocupacoes_citadas(pergunta: str) -> list[dict[str, str]]:
         """Ocupações cujo nome cobre tudo o que sobra da pergunta; na dúvida, nenhuma."""
@@ -152,10 +234,11 @@ def construir_grafo(
         return [c for c in candidatas if nome_cobre(c["cbo_nome"], conceitos)]
 
     def rotear_entrada(estado: Estado) -> str | list[str]:
-        intencao = estado.get("intencao")
-        if estado.get("bloqueio") or intencao is None or intencao.fora_de_escopo or estado.get("pergunta_ao_usuario"):
-            return "resposta"
-        return [no for no, ativo in (("pesquisa", intencao.direitos), ("analise_dados", intencao.salario)) if ativo]
+        destino, intencao = estado.get("destino"), estado.get("intencao")
+        if destino == "consulta" and intencao:
+            nos = [no for no, ativo in (("pesquisa", intencao.direitos), ("analise_dados", intencao.salario)) if ativo]
+            return nos or "resposta"
+        return SAIDA_DO_DESTINO.get(destino, "resposta")  # valor inesperado: reserva na resposta
 
     def pesquisa(estado: Estado) -> dict[str, Any]:
         # Pergunta só sobre direitos: busca pela própria pergunta. Pergunta mista: pelo tema de igualdade salarial.
@@ -217,12 +300,15 @@ def construir_grafo(
         return "analise_sintese"
 
     def resposta(estado: Estado) -> dict[str, Any]:
+        destino = estado.get("destino")
         if estado.get("bloqueio"):
             texto = estado["bloqueio"]
-        elif estado["intencao"].fora_de_escopo:
-            texto = MSG_FORA_DE_ESCOPO
+        elif destino in TEXTO_DO_DESTINO:
+            texto = TEXTO_DO_DESTINO[destino]
         elif estado.get("pergunta_ao_usuario"):
             texto = estado["pergunta_ao_usuario"]
+        elif destino != "consulta":  # fora de escopo ou valor inesperado
+            texto = MSG_FORA_DE_ESCOPO
         elif estado["validacao"].aprovado:
             texto = formatar_resposta(estado["rascunho"], estado.get("evidencias", []), estado.get("dados_salariais"))
         else:
@@ -231,9 +317,9 @@ def construir_grafo(
                 "passos": ["resposta: formatada pelo Orquestrador"]}
 
     def _lembrar(estado: Estado) -> Lembranca | None:
-        """Intenção, ocupação, UF, salário informado e pendência; pergunta bloqueada ou fora de escopo não muda nada."""
+        """Intenção, ocupação, UF, salário informado e pendência; só consulta e pergunta de cargo mudam a memória."""
         sessao, intencao, parametros = estado.get("sessao"), estado.get("intencao"), estado.get("parametros")
-        if estado.get("bloqueio") or not intencao or intencao.fora_de_escopo:
+        if estado.get("bloqueio") or not intencao or estado.get("destino") not in _LEMBRAVEIS:
             return None
         nova = Lembranca(intencao.salario, intencao.direitos, parametros.cbo_familia,
                          parametros.cbo_familia_nome, parametros.ocupacao, parametros.uf,
@@ -243,11 +329,15 @@ def construir_grafo(
         return nova
 
     grafo = StateGraph(Estado)
-    for nome, funcao in (("orquestrador", orquestrador), ("pesquisa", pesquisa), ("analise_dados", analise_dados),
-                         ("analise_sintese", analise_sintese), ("validacao", validacao), ("resposta", resposta)):
+    for nome, funcao in (("guardrail", guardrail), ("classificar", classificar), ("orquestrador", orquestrador),
+                         ("pesquisa", pesquisa), ("analise_dados", analise_dados), ("analise_sintese", analise_sintese),
+                         ("validacao", validacao), ("resposta", resposta)):
         grafo.add_node(nome, funcao)
-    grafo.add_edge(START, "orquestrador")
-    grafo.add_conditional_edges("orquestrador", rotear_entrada, ["pesquisa", "analise_dados", "resposta"])
+    grafo.add_edge(START, "guardrail")
+    grafo.add_conditional_edges("guardrail", rotear_guardrail, {"classificar": "classificar", "resposta": "resposta"})
+    grafo.add_edge("classificar", "orquestrador")
+    grafo.add_conditional_edges("orquestrador", rotear_entrada,
+                                {"pesquisa": "pesquisa", "analise_dados": "analise_dados", "resposta": "resposta"})
     grafo.add_edge("pesquisa", "analise_sintese")
     grafo.add_edge("analise_dados", "analise_sintese")
     grafo.add_edge("analise_sintese", "validacao")
@@ -257,7 +347,36 @@ def construir_grafo(
 
 
 def responder(grafo: Any, pergunta: str, config: RunnableConfig | None = None, sessao: str | None = None,
-              lembranca: Lembranca | None = None) -> Estado:
-    """Roda o grafo para uma pergunta e devolve o estado final (a resposta está em `resposta_final`)."""
-    entrada = {"pergunta": pergunta, "sessao": sessao, "lembranca": lembranca, "passos": []}
+              lembranca: Lembranca | None = None, historico: Sequence[str] = (), tem_curriculo: bool = False) -> Estado:
+    """Roda o grafo para uma pergunta e devolve o estado final (a resposta está em `resposta_final`).
+
+    `historico` são as perguntas anteriores da usuária (só as dela); ficam as últimas `MAX_ANTERIORES`.
+    Do currículo só entra `tem_curriculo`; com destino "curriculo" quem chama roda a análise.
+    """
+    anteriores = list(historico)[-MAX_ANTERIORES:] if historico else []
+    entrada = {"pergunta": pergunta, "sessao": sessao, "lembranca": lembranca, "historico": anteriores,
+               "tem_curriculo": tem_curriculo, "passos": []}
     return grafo.invoke(entrada, config=config)
+
+
+def _com_intencao(leitura: Leitura, intencao: Intencao) -> Leitura:
+    """A leitura com salário e direitos já resolvidos pelo orquestrador (comparação, "e no DF?")."""
+    outros = leitura.assuntos & {"curriculo", "negociacao"}
+    temas = {nome for nome, ativo in (("salario", intencao.salario), ("direitos", intencao.direitos)) if ativo}
+    return replace(leitura, assuntos=frozenset(outros | temas or {"outro"}))
+
+
+def _resumo(leitura: Leitura | None) -> dict[str, Any] | None:
+    """A leitura para o rastreio: do salário, só se foi informado (nunca o valor)."""
+    if leitura is None:
+        return None
+    return {"assuntos": sorted(leitura.assuntos), "cargo": leitura.cargo, "uf": leitura.uf,
+            "salario_informado": leitura.salario_informado is not None, "refere_curriculo": leitura.refere_curriculo}
+
+
+def _divergencias(do_llm: Leitura, regras: Leitura) -> dict[str, bool]:
+    def cargo(leitura: Leitura) -> str:
+        return (leitura.cargo or "").strip().lower()
+
+    return {"assuntos": do_llm.assuntos != regras.assuntos, "cargo": cargo(do_llm) != cargo(regras),
+            "uf": do_llm.uf != regras.uf}
