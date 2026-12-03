@@ -14,6 +14,7 @@ RAIZ = Path(__file__).resolve().parents[3]
 CONFIGURACAO = RAIZ / "config" / "modelo_salarial.toml"
 ANOS_ESTUDO = RAIZ / "config" / "anos_estudo.csv"
 IPCA = RAIZ / "config" / "ipca_numero_indice.csv"
+OCUPACOES = RAIZ / "data" / "agregados" / "ocupacoes_cbo.csv"
 
 COLUNAS = [
     "cbo", "uf", "escolaridade_codigo", "idade", "tempo_emprego_meses", "cnae_classe", "tamanho_estabelecimento",
@@ -34,6 +35,14 @@ def ler_ipca(caminho: Path = IPCA) -> dict[str, float]:
     """Número-índice do IPCA por mês (`AAAA-MM`), da tabela 1737 do SIDRA/IBGE, atualizado à mão."""
     tabela = pd.read_csv(caminho, dtype={"mes": str})
     return dict(zip(tabela["mes"], tabela["numero_indice"].astype(float), strict=True))
+
+
+def ler_nomes_cbo(caminho: Path = OCUPACOES) -> dict[str, str]:
+    """Nome de cada CBO de 6 dígitos, para mostrar na tela. Vazio se o arquivo não existir."""
+    if not caminho.exists():
+        return {}
+    tabela = pd.read_csv(caminho, dtype={"cbo": str})
+    return dict(zip(tabela["cbo"], tabela["cbo_nome"], strict=True))
 
 
 def ler_configuracao(caminho: Path = CONFIGURACAO) -> tuple[ConfiguracaoPreparo, str, str]:

@@ -65,3 +65,22 @@ def test_cli_treinar_ponta_a_ponta(tmp_path, monkeypatch, capsys, dados_sintetic
     assert (pasta / "metadados.json").exists()
     assert (tmp_path / "diferenca_raca_2025.csv").exists()
     assert "Veredito:" in capsys.readouterr().out
+
+
+def test_cli_estimar_mostra_a_faixa_para_negociar_e_os_detalhes(tmp_path, monkeypatch, capsys, dados_sinteticos):
+    parquet = tmp_path / "rais_stem_2025_brasil.parquet"
+    dados_sinteticos.to_parquet(parquet)
+    (tmp_path / "rais_stem_2025_brasil.parquet.dvc").write_text("outs:\n- md5: feedbeef\n  path: x\n")
+    monkeypatch.setenv("MLFLOW_TRACKING_URI", f"sqlite:///{tmp_path}/mlflow.db")
+    pasta = tmp_path / "modelo"
+    main(["treinar", "--parquet", str(parquet), "--pasta-modelo", str(pasta), "--pasta-agregados", str(tmp_path)])
+    capsys.readouterr()
+
+    main(["estimar", "--cbo", "212405", "--uf", "df", "--escolaridade", "superior_completo", "--experiencia", "5",
+          "--horas", "30", "--mes", "2026-09", "--pasta-modelo", str(pasta)])
+
+    saida = capsys.readouterr().out
+    assert "Analista de desenvolvimento de sistemas" in saida
+    assert "Faixa para negociar: R$" in saida and "Na sua jornada de 30 h" in saida
+    assert "Mercado (mulheres, mesmo perfil)" in saida and "2026-09" in saida
+    assert saida.index("Faixa para negociar") < saida.index("Detalhes") < saida.index("Mercado")
