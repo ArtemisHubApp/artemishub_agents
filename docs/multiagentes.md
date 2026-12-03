@@ -125,7 +125,7 @@ sequenceDiagram
     end
 ```
 
-Salário sem cargo reconhecido: se a pergunta é só de salário e o Orquestrador não acha a ocupação (nem na lembrança), o fluxo acima não roda. Um texto fixo, escrito em código, pergunta "qual é o seu cargo e em que estado você trabalha?" e a resposta sai sem Pesquisa, RAIS, redator nem fontes, com `aprovada` verdadeiro. A pergunta pede também o salário só se ele ainda não é conhecido. Se faltar só a UF (ocupação reconhecida), a consulta segue com Brasil, como antes. Pergunta que mistura salário e direitos mantém o fluxo completo.
+Salário sem cargo reconhecido: se a pergunta é só de salário e o Orquestrador não acha a ocupação (nem na lembrança), o fluxo acima não roda. Um texto fixo, escrito em código, pergunta "qual é o seu cargo e em que estado você trabalha?" e a resposta sai sem Pesquisa, RAIS, redator nem fontes, com `aprovada` verdadeiro. A pergunta pede também o salário só se ele ainda não é conhecido. Se faltar só a UF (ocupação reconhecida), a consulta segue com Brasil, como antes. Pergunta que mistura salário e direitos mantém o fluxo completo. A resposta ainda devolve uma `lembranca` com a pergunta pendente (e o salário informado, com `ARTEMIS_LEMBRANCA_ESTENDIDA` ligada), e é assim que o próximo turno é entendido.
 
 ### Estado compartilhado
 
@@ -135,7 +135,7 @@ Todos os agentes leem e escrevem num único estado por execução. Cada agente e
 |---|---|---|
 | `pergunta` | Orquestrador | texto original da usuária |
 | `intencao`, `parametros` | Orquestrador | o que foi pedido; ocupação, UF, salário informado (o da pergunta, ou o lembrado) |
-| `pergunta_ao_usuario`, `pergunta_pendente` | Orquestrador | texto fixo de cargo e estado e o que falta (`cargo` ou `cargo_uf`); vazios no fluxo normal |
+| `pergunta_ao_usuario`, `pergunta_pendente` | Orquestrador | texto fixo de cargo e estado e o que falta (`cargo` ou `cargo_uf`); ausentes no fluxo normal |
 | `evidencias` | Pesquisa | trechos com id, fonte, URL, página e artigo |
 | `dados_salariais` | Análise (via ferramenta) | mediana, percentis, n e ano, por sexo |
 | `rascunho` | Análise | texto com marcações de citação |
@@ -170,7 +170,7 @@ uv run python -m src.agentes.chat
 
 `/passos` liga e desliga o passo a passo de cada agente, `/esquecer` apaga a memória da conversa, `/ajuda` mostra os comandos e `/sair` (ou Ctrl+D) encerra.
 
-**Memória da conversa:** o chat lembra a intenção, a ocupação (família da CBO) e a UF da última pergunta atendida, para que "e no DF?" ou "e quanto ganha uma analista de sistemas?" continuem o assunto, mais o que a Artemis perguntou e espera (`pergunta_pendente`: `cargo`, `uf` ou `cargo_uf`) e o salário que ela informou (`salario_informado`), para não pedir de novo. O salário lembrado só é usado em código; um salário na pergunta nova o substitui. Ele nunca entra em prompt, passo ou log. Não guarda o sexo, a raça nem a origem, e não envia histórico ao LLM: memória com dados pessoais é vetor de viés em conselhos salariais (relatório de vieses). A memória dura só enquanto o chat está aberto (porta `MemoriaDaConversa`, adaptador `MemoriaEmProcesso`); guardar conversas no Postgres depende da arquitetura do backend e da decisão de LGPD. No Langfuse, cada pergunta é um trace e a conversa inteira é uma sessão (`chat-…`), visível na tela Sessions.
+**Memória da conversa:** o chat lembra a intenção, a ocupação (família da CBO) e a UF da última pergunta atendida, para que "e no DF?" ou "e quanto ganha uma analista de sistemas?" continuem o assunto, mais o que a Artemis perguntou e espera (`pergunta_pendente`: `cargo` ou `cargo_uf`) e o salário que ela informou (`salario_informado`), para não pedir de novo. O salário lembrado só é usado em código; um salário na pergunta nova o substitui. Ele não aparece nos passos nem no log, e o span `consultar-rais` registra só sim ou não. Quando a consulta à RAIS roda, o valor segue como qualquer salário informado (rascunho, prompt do redator e resposta). Não guarda o sexo, a raça nem a origem, e não envia histórico ao LLM: memória com dados pessoais é vetor de viés em conselhos salariais (relatório de vieses). A memória dura só enquanto o chat está aberto (porta `MemoriaDaConversa`, adaptador `MemoriaEmProcesso`); guardar conversas no Postgres depende da arquitetura do backend e da decisão de LGPD. No Langfuse, cada pergunta é um trace e a conversa inteira é uma sessão (`chat-…`), visível na tela Sessions.
 
 Pré-requisito: o índice publicado. O pacote `artemis_rag` é dependência fixada por commit no `pyproject.toml`, mas não traz o índice nem os dados: gere-o num checkout do rag (`uv run python -m artemis_rag.pipeline`). A Pesquisa procura o índice em `ARTEMIS_RAG_INDEX_DIR` ou, se vazia, no `.chroma` de `ARTEMIS_RAG_DIR` (padrão `../artemishub_rag`). `EMBEDDING_MODEL` e `EMBEDDING_REVISION` precisam ser os do índice (o padrão já é). A primeira busca baixa o modelo do Hugging Face. Sem índice, a Pesquisa registra a falha e o fluxo segue sem fontes jurídicas.
 
