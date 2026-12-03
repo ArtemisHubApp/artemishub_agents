@@ -71,6 +71,10 @@ def derivar_variaveis(dados: pd.DataFrame, anos_estudo: Mapping[int, int]) -> pd
 
 def preparar(dados: pd.DataFrame, anos_estudo: Mapping[int, int], config: ConfiguracaoPreparo) -> Divisao:
     """Filtra a jornada curta, divide e imputa a jornada com medianas ajustadas só no treino."""
+    invalidas = int((~(dados["remuneracao_media"] > 0)).sum())
+    if invalidas:
+        # O src/rais_dataset.py já tira remuneração ≤ 0 e abaixo de 0,3 SM; isto só protege de outro parquet
+        raise ValueError(f"{invalidas} vínculos com remuneracao_media ausente, zero ou negativa: o log não existe.")
     divisao = dividir(filtrar_jornada_curta(dados, config.horas_minimas), config)
     jornada = MedianaPorRecorte.ajustar(divisao.treino, "horas_contratuais", config.n_minimo)
 
