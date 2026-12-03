@@ -20,7 +20,7 @@
 - Em `sombra` o nó espera o LLM (até 8 s) para registrar a divergência no trace de forma confiável; a leitura usada é a das regras. A sombra serve à avaliação, não à demonstração.
 - Pergunta bloqueada pelo guardrail nunca chega ao classificador.
 - Currículo nunca entra no estado, no prompt de intenção nem no Langfuse: o grafo recebe só `tem_curriculo: bool`.
-- A lembrança pode guardar `salario_informado` (decisão de 03/12, criado na #85); só o código o usa, nunca o prompt do classificador, o log ou os `passos`. Entrada do LLM: pergunta atual, até 3 perguntas anteriores da usuária, assuntos/ocupação/UF da lembrança.
+- A lembrança pode guardar `salario_informado` (decisão de 03/12, criado na #85); nunca vai ao prompt do classificador, ao log, aos `passos` nem ao span `consultar-rais`; no resto segue como salário digitado (consulta, redator, resposta). Entrada do LLM: pergunta atual, até 3 perguntas anteriores da usuária, assuntos/ocupação/UF da lembrança.
 - Testes com LLM simulado; nenhuma chamada real à cota nos testes.
 - Commits em português, Conventional Commits, terminando com a linha `Co-Authored-By` do ambiente.
 

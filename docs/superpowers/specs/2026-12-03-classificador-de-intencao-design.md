@@ -34,7 +34,7 @@ Decisão da Amanda (01/12): a leitura de intenção é feita por um LLM. O que a
 
 - O LLM decidir o que executar, inventar ocupação ou escrever texto para a usuária.
 - Texto da usuária ou do currículo vazar para o prompt versionado, para o repo, para issue ou para PR.
-- O salário lembrado entrar em log, nos `passos` ou no prompt do classificador (decisão de 03/12: ele pode ficar na lembrança, mas só o código o usa).
+- O salário lembrado entrar em log, nos `passos`, no prompt do classificador ou no span `consultar-rais` do trace (decisão de 03/12). Fora isso ele segue como um salário digitado na pergunta: vai à consulta da RAIS, ao rascunho, ao prompt do redator e à resposta.
 - Pergunta bloqueada pelo guardrail chegar ao LLM.
 - A demonstração depender do LLM: sem ele, tudo segue como hoje.
 
@@ -44,7 +44,7 @@ Decisão da Amanda (01/12): a leitura de intenção é feita por um LLM. O que a
 - Modelo gratuito do Gemini (cota limitada): testes com LLM simulado; chamadas reais poucas e à mão.
 - A API responde em 60 s no total; o classificador tem limite de 8 s, sem retentativa.
 - Currículo nunca entra no estado do grafo nem no Langfuse.
-- Lembrança pode guardar o salário informado (`salario_informado`, decisão da Amanda em 03/12, para a Artemis não perguntar de novo); fica no Postgres do backend, some com a conversa, só o código o usa e um salário na pergunta atual o substitui. Continua sem sexo, raça ou origem.
+- Lembrança pode guardar o salário informado (`salario_informado`, decisão da Amanda em 03/12, para a Artemis não perguntar de novo); fica no Postgres do backend, some com a conversa, não vai ao prompt do classificador nem ao log, e um salário na pergunta atual o substitui. Como qualquer salário informado, chega ao redator (Gemini) quando a consulta à RAIS roda. Continua sem sexo, raça ou origem.
 - Chave `INTENCAO_LLM`: `desligada` (padrão), `sombra` ou `ligada`.
 
 ## Abordagens consideradas
