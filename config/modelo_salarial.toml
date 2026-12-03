@@ -27,3 +27,9 @@ fracao_validacao = 0.1
 [conformal]
 # Calibração conformal (CQR) por sexo × raça; grupos pequenos usam a margem do sexo e, depois, a geral
 min_grupo = 500
+
+[go]
+# Critério da #52: o modelo segue para a estimar_faixa (#53) só se cumprir os dois
+ganho_minimo = 0.15            # MAE pelo menos 15% menor que o do baseline (mediana da CBO × UF)
+cobertura_minima = 0.80        # a faixa de 80% precisa acertar 80% dos vínculos do teste...
+tolerancia_cobertura = 0.005   # ...com 0,5 p.p. de folga: o conformal garante 80% em média, e o sorteio varia

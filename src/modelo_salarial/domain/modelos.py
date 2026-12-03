@@ -64,3 +64,22 @@ class ConfiguracaoModelo:
             raise ValueError(f"Os quantis precisam estar entre 0 e 1: {self.quantis}")
         if list(self.quantis) != sorted(set(self.quantis)):
             raise ValueError(f"Os quantis precisam estar em ordem crescente e sem repetição: {self.quantis}")
+
+
+@dataclass(frozen=True)
+class CriterioGo:
+    """Critério de go/no-go da #52, lido de `config/modelo_salarial.toml` (seção `[go]`)."""
+
+    ganho_minimo: float
+    cobertura_minima: float
+    tolerancia_cobertura: float
+
+    def ganho(self, mae_modelo: float, mae_baseline: float) -> float:
+        """Quanto o MAE do modelo é menor que o do baseline, em fração (0,20 = 20% menor)."""
+        return 1 - mae_modelo / mae_baseline
+
+    def decidir(self, mae_modelo: float, mae_baseline: float, cobertura_80: float) -> bool:
+        return (
+            self.ganho(mae_modelo, mae_baseline) >= self.ganho_minimo
+            and cobertura_80 >= self.cobertura_minima - self.tolerancia_cobertura
+        )
