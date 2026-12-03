@@ -1,5 +1,7 @@
 """Leitura da intenção: esquema fechado, validação do que o LLM propõe e leitura por regras."""
 
+import pytest
+
 from src.agentes.domain.leitura import leitura_das_regras, modo_de_ambiente, validar_leitura
 
 
@@ -86,3 +88,24 @@ def test_modo_de_ambiente():
     assert modo_de_ambiente(" LIGADA ") == "ligada"
     assert modo_de_ambiente("Sombra") == "sombra"
     assert modo_de_ambiente("xyz") == "desligada"
+
+
+def test_inteiro_gigante_vira_none_sem_estourar():
+    for valor in (10**400, -(10**400)):
+        leitura = validar_leitura({"assuntos": ["salario"], "salario_informado": valor})
+        assert leitura is not None and leitura.salario_informado is None
+
+
+@pytest.mark.parametrize(
+    ("bruto", "campo", "esperado"),
+    [
+        ({"assuntos": "salario"}, "assuntos", frozenset({"outro"})),
+        ({"assuntos": [1, None, "salario"]}, "assuntos", frozenset({"salario"})),
+        ({"assuntos": ["salario"], "refere_curriculo": 1}, "refere_curriculo", False),
+        ({"assuntos": ["salario"], "uf": " s p "}, "uf", None),
+        ({"assuntos": ["salario"], "uf": "SÃ"}, "uf", None),
+    ],
+)
+def test_campos_malformados_degradam_sem_estourar(bruto, campo, esperado):
+    leitura = validar_leitura(bruto)
+    assert leitura is not None and getattr(leitura, campo) == esperado

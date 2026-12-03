@@ -69,7 +69,9 @@ def leitura_das_regras(pergunta: str) -> Leitura:
 
 def modo_de_ambiente(valor: str | None) -> ModoIntencao:
     modo = (valor or "").strip().lower()
-    return modo if modo in ("sombra", "ligada") else "desligada"  # type: ignore[return-value]
+    if modo == "sombra":
+        return "sombra"
+    return "ligada" if modo == "ligada" else "desligada"
 
 
 def _assuntos(valor: object) -> frozenset[str]:
@@ -91,6 +93,8 @@ def _uf(valor: object) -> str | None:
 
 
 def _salario(valor: object) -> float | None:
-    if isinstance(valor, bool) or not isinstance(valor, (int, float)) or not math.isfinite(valor):
+    if isinstance(valor, bool) or not isinstance(valor, (int, float)):
+        return None
+    if isinstance(valor, float) and not math.isfinite(valor):
         return None
     return float(valor) if PISO_SALARIO <= valor <= TETO_SALARIO else None
