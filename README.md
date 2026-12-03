@@ -89,17 +89,19 @@ uv run dvc pull data/processed/rais_stem_2025_brasil.parquet.dvc data/processed/
 
 Para reproduzir as tabelas agregadas de 2025, execute `uv run python -m src.salarios gerar --ano 2025`. Nunca grave credenciais em `.dvc/config` nem as versione.
 
-### Modelo salarial (baseline)
+### Modelo salarial
 
-Precisa do parquet da RAIS (seção acima) e do grupo de dependências `ml`, que traz o MLflow:
+Precisa do parquet da RAIS (seção acima) e do grupo de dependências `ml`, que traz o MLflow e o LazyPredict:
 
 ```bash
 uv sync --dev --group ml
 uv run python -m src.modelo_salarial baseline        # mede os baselines no teste e registra no MLflow
-uv run mlflow ui --backend-store-uri sqlite:///mlflow.db   # abre os experimentos em http://127.0.0.1:5000
+uv run python -m src.modelo_salarial comparar --saida comparacao_modelos.md   # compara ~35 famílias de modelos numa amostra
+uv run python -m src.modelo_salarial treinar         # treina, calibra, avalia e decide o go/no-go (~5 min)
+uv run mlflow ui --backend-store-uri sqlite:///mlflow.db   # abre os experimentos em http://127.0.0.1:5000 (modo "Model training")
 ```
 
-Sem `MLFLOW_TRACKING_URI` no `.env`, os experimentos ficam em `mlflow.db` e `mlruns/` locais, fora do git. Detalhes e resultados: [docs/modelo_salarial.md](docs/modelo_salarial.md).
+`treinar --amostra-treino 200000` faz um ensaio rápido. O modelo treinado vai para `models/faixa_salarial_2025/`. Sem `MLFLOW_TRACKING_URI` no `.env`, os experimentos ficam em `mlflow.db` e `mlruns/` locais; os três ficam fora do git. Detalhes e resultados: [docs/modelo_salarial.md](docs/modelo_salarial.md).
 
 O prompt da Análise mora só no Langfuse (`artemis/analise-resposta`, label `production`), nunca no repo. Por isso o LLM só é usado com as chaves do LLM e do Langfuse; sem elas, a Análise usa um rascunho padrão (sem LLM) e não há rastreio, e a demo roda mesmo assim. Detalhes, fluxo e o que aparece no Langfuse: [docs/multiagentes.md](docs/multiagentes.md).
 
