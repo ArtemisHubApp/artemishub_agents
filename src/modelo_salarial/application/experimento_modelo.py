@@ -18,12 +18,14 @@ from src.modelo_salarial.application.mediana import MedianaPorRecorte
 from src.modelo_salarial.application.metricas import calcular_metricas, metricas_por_recorte
 from src.modelo_salarial.application.portas import RegistroDeExperimentos, RegressorQuantilico
 from src.modelo_salarial.application.preparo import preparar
+from src.modelo_salarial.application.tabelas import TabelasReferencia
 from src.modelo_salarial.application.variaveis import CodificacaoVariaveis
 from src.modelo_salarial.domain.modelos import (
     SEMANAS_POR_MES,
     ConfiguracaoModelo,
     ConfiguracaoPreparo,
     CriterioGo,
+    GrupoReferencia,
     Metricas,
 )
 
@@ -34,11 +36,12 @@ GRUPOS = ["sexo", "raca_cor"]
 
 @dataclass(frozen=True)
 class PacoteModelo:
-    """Tudo que a `estimar_faixa` (#53) precisa para prever: variáveis, modelo e calibração."""
+    """Tudo que a `estimar_faixa` (#53) precisa para prever: variáveis, modelo, calibração e tabelas do treino."""
 
     codificacao: CodificacaoVariaveis
     regressor: RegressorQuantilico
     conformal: CalibracaoConformal
+    tabelas: TabelasReferencia
     metadados: dict[str, str | int | float]
 
 
@@ -66,6 +69,7 @@ def treinar_e_avaliar(
     regressor: RegressorQuantilico,
     registro: RegistroDeExperimentos,
     versao_dados: str,
+    referencia: GrupoReferencia,
     amostra_treino: int | None = None,
 ) -> ResultadoModelo:
     divisao = preparar(dados, anos_estudo, config)
@@ -75,6 +79,7 @@ def treinar_e_avaliar(
     calibracao, teste = divisao.calibracao, divisao.teste
 
     codificacao = CodificacaoVariaveis.ajustar(treino)
+    tabelas = TabelasReferencia.ajustar(treino, referencia, config.n_minimo)
     regressor.ajustar(codificacao.montar(treino), treino[ALVO])
     conformal = CalibracaoConformal.ajustar(
         regressor.prever(codificacao.montar(calibracao)), calibracao[ALVO], calibracao[GRUPOS], min_grupo
@@ -112,6 +117,7 @@ def treinar_e_avaliar(
         "n_calibracao": len(calibracao),
         "n_teste": len(teste),
         "min_grupo_conformal": min_grupo,
+        "referencia": f"{referencia.sexo}__{referencia.raca}",
         "go": "GO" if resultado_go else "NO-GO",
     }
     parametros = asdict(config) | {k: v for k, v in asdict(config_modelo).items() if k != "quantis"} | metadados
@@ -127,7 +133,7 @@ def treinar_e_avaliar(
         mae_sem_jornada=mae_sem_jornada,
         cobertura_80_por_grupo=cobertura_por_grupo,
         go=resultado_go,
-        pacote=PacoteModelo(codificacao, regressor, conformal, metadados),
+        pacote=PacoteModelo(codificacao, regressor, conformal, tabelas, metadados),
     )
     registro.registrar(MODELO, parametros, _metricas_planas(resultado), _artefatos(resultado))
     return resultado
@@ -179,9 +185,12 @@ def _artefatos(r: ResultadoModelo) -> dict[str, str]:
                 f"| {grupo.replace('__', ' × ')} | {_br(m.n, ',d')} | R$ {_br(m.mae, ',.2f')} | "
                 f"{_br(m.mape, '.1%')} | {_br(cob, '.1%')} |"
             )
+    tabelas = r.pacote.tabelas
     return {
         "margens_conformal.json": json.dumps(margens, indent=2, ensure_ascii=False),
         "metricas_por_grupo.md": "\n".join(linhas) + "\n",
+        "pesos_de_raca.json": json.dumps(tabelas.pesos, indent=2, ensure_ascii=False),
+        "diferenca_bruta_por_raca.csv": tabelas.diferenca_bruta.to_csv(index=False),
     }
 
 

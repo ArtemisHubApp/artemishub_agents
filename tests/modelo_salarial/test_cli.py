@@ -53,7 +53,7 @@ def test_cli_treinar_ponta_a_ponta(tmp_path, monkeypatch, capsys, dados_sintetic
     monkeypatch.setenv("MLFLOW_TRACKING_URI", uri)
     pasta = tmp_path / "modelo"
 
-    main(["treinar", "--parquet", str(parquet), "--pasta-modelo", str(pasta)])
+    main(["treinar", "--parquet", str(parquet), "--pasta-modelo", str(pasta), "--pasta-agregados", str(tmp_path)])
 
     mlflow.set_tracking_uri(uri)
     runs = mlflow.search_runs(experiment_names=["modelo-faixa-salarial"])
@@ -63,4 +63,5 @@ def test_cli_treinar_ponta_a_ponta(tmp_path, monkeypatch, capsys, dados_sintetic
     pacote = carregar_pacote(pasta)
     assert pacote.metadados["versao_dados"] == "feedbeef"
     assert (pasta / "metadados.json").exists()
+    assert (tmp_path / "diferenca_raca_2025.csv").exists()
     assert "Veredito:" in capsys.readouterr().out

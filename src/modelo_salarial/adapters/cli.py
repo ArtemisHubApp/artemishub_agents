@@ -16,6 +16,7 @@ from src.modelo_salarial.adapters.arquivos import (
     ler_configuracao_modelo,
     ler_criterio_go,
     ler_rais,
+    ler_referencia,
     md5_do_dvc,
 )
 from src.modelo_salarial.adapters.registro_mlflow import RegistroMlflow
@@ -51,6 +52,7 @@ def _parser() -> argparse.ArgumentParser:
     comparar.add_argument("--saida", type=Path, help="também grava a tabela em Markdown neste arquivo")
     treinar.add_argument("--amostra-treino", type=int, help="treina com só N pessoas do treino (ensaio rápido)")
     treinar.add_argument("--pasta-modelo", type=Path, help="padrão: models/faixa_salarial_<ano>")
+    treinar.add_argument("--pasta-agregados", type=Path, help="padrão: data/agregados")
     return parser
 
 
@@ -111,10 +113,15 @@ def _treinar(argumentos: argparse.Namespace) -> None:
         QuantilicoHistGradientBoosting(config_modelo, semente=config.semente),
         registro,
         versao_dados=versao,
+        referencia=ler_referencia(),
         amostra_treino=argumentos.amostra_treino,
     )
     pasta = argumentos.pasta_modelo or RAIZ / "models" / f"faixa_salarial_{argumentos.ano}"
     salvar_pacote(r.pacote, pasta)
+    # Agregado com no mínimo 30 vínculos por célula: pode ser versionado, como os de src/salarios.py
+    agregado = (argumentos.pasta_agregados or RAIZ / "data" / "agregados") / f"diferenca_raca_{argumentos.ano}.csv"
+    agregado.parent.mkdir(parents=True, exist_ok=True)
+    r.pacote.tabelas.diferenca_bruta.to_csv(agregado, index=False)
 
     geral = r.metricas["geral"]
     meta = (1 - criterio.ganho_minimo) * r.mae_baseline
@@ -128,7 +135,8 @@ def _treinar(argumentos: argparse.Namespace) -> None:
     )
     print(f"Cobertura da faixa de 50%: {_br(f'{r.cobertura_50:.1%}')}")
     print(f"MAE sem a jornada:        {_reais(r.mae_sem_jornada)}   (com a jornada típica da CBO × UF)")
-    print(f"Modelo salvo em {pasta}   ·   {_br(f'{time.monotonic() - inicio:.0f}')} s no total")
+    print(f"Modelo salvo em {pasta}   ·   diferença por raça em {agregado}")
+    print(f"Tempo total: {_br(f'{time.monotonic() - inicio:.0f}')} s")
     print(f"Veredito: {'GO ✅' if r.go else 'NO-GO ❌'}")
 
 

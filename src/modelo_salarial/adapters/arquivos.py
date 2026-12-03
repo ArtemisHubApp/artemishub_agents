@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from src.modelo_salarial.domain.modelos import ConfiguracaoModelo, ConfiguracaoPreparo, CriterioGo
+from src.modelo_salarial.domain.modelos import ConfiguracaoModelo, ConfiguracaoPreparo, CriterioGo, GrupoReferencia
 
 RAIZ = Path(__file__).resolve().parents[3]
 CONFIGURACAO = RAIZ / "config" / "modelo_salarial.toml"
@@ -66,6 +66,12 @@ def ler_criterio_go(caminho: Path = CONFIGURACAO) -> CriterioGo:
     with caminho.open("rb") as arquivo:
         go = tomllib.load(arquivo)["go"]
     return CriterioGo(go["ganho_minimo"], go["cobertura_minima"], go["tolerancia_cobertura"])
+
+
+def ler_referencia(caminho: Path = CONFIGURACAO) -> GrupoReferencia:
+    with caminho.open("rb") as arquivo:
+        referencia = tomllib.load(arquivo)["referencia"]
+    return GrupoReferencia(referencia["sexo"], referencia["raca"])
 
 
 def md5_do_dvc(caminho: Path) -> str:

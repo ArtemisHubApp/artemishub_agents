@@ -7,7 +7,7 @@ import pytest
 from src.modelo_salarial.adapters.quantilico_hgb import QuantilicoHistGradientBoosting
 from src.modelo_salarial.application.experimento_modelo import MODELO, cobertura, treinar_e_avaliar
 from src.modelo_salarial.application.preparo import preparar
-from src.modelo_salarial.domain.modelos import ConfiguracaoModelo, CriterioGo
+from src.modelo_salarial.domain.modelos import ConfiguracaoModelo, CriterioGo, GrupoReferencia
 from tests.modelo_salarial.apoio import ANOS_ESTUDO, CONFIG, gerar_dados_sinteticos
 
 MODELO_RAPIDO = ConfiguracaoModelo(
@@ -15,6 +15,7 @@ MODELO_RAPIDO = ConfiguracaoModelo(
     min_amostras_folha=10, paradas_sem_melhora=5, fracao_validacao=0.1,
 )
 CRITERIO = CriterioGo(ganho_minimo=0.15, cobertura_minima=0.80, tolerancia_cobertura=0.005)
+REFERENCIA = GrupoReferencia("masculino", "branca")
 
 
 class RegistroFalso:
@@ -33,6 +34,7 @@ def executado():
     resultado = treinar_e_avaliar(
         dados, ANOS_ESTUDO, CONFIG, MODELO_RAPIDO, CRITERIO, min_grupo=500,
         regressor=QuantilicoHistGradientBoosting(MODELO_RAPIDO, semente=42), registro=registro, versao_dados="abc",
+        referencia=REFERENCIA,
     )
     return dados, registro, resultado
 
@@ -67,7 +69,10 @@ def test_registra_tudo_numa_execucao(executado):
     assert {"geral__mae", "baseline__mae", "ganho_sobre_baseline", "cobertura_80", "cobertura_50",
             "cobertura_80_sem_calibrar", "sem_jornada__mae", "go"} <= set(metricas)
     assert any(chave.startswith("cobertura_80__feminino__") for chave in metricas)
-    assert set(artefatos) == {"margens_conformal.json", "metricas_por_grupo.md"}
+    assert set(artefatos) == {
+        "margens_conformal.json", "metricas_por_grupo.md", "pesos_de_raca.json", "diferenca_bruta_por_raca.csv",
+    }
+    assert parametros["referencia"] == "masculino__branca"
     margens = json.loads(artefatos["margens_conformal.json"])
     assert "geral" in margens["margens"]["80"]
 
@@ -84,9 +89,16 @@ def test_amostra_do_treino_reduz_so_o_treino(dados_sinteticos):
     registro = RegistroFalso()
     treinar_e_avaliar(
         dados_sinteticos, ANOS_ESTUDO, CONFIG, MODELO_RAPIDO, CRITERIO, 500,
-        QuantilicoHistGradientBoosting(MODELO_RAPIDO, 42), registro, "abc", amostra_treino=200,
+        QuantilicoHistGradientBoosting(MODELO_RAPIDO, 42), registro, "abc", REFERENCIA, amostra_treino=200,
     )
     parametros = registro.execucoes[0][1]
     divisao = preparar(dados_sinteticos, ANOS_ESTUDO, CONFIG)
     assert parametros["n_treino"] == 200
     assert parametros["n_teste"] == len(divisao.teste)
+
+
+def test_pacote_leva_as_tabelas_do_treino(executado):
+    _, _, r = executado
+    assert r.pacote.tabelas.referencia == REFERENCIA
+    assert set(r.pacote.tabelas.pesos) == {"feminino", "masculino"}
+    assert sum(r.pacote.tabelas.pesos["feminino"].values()) == pytest.approx(1.0)
