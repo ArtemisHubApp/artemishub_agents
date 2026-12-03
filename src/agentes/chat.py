@@ -176,7 +176,10 @@ def conversar(
                 return 0
             if comando == "/negociar":
                 if negociar:
-                    negociar(ler, escrever)
+                    try:
+                        negociar(ler, escrever)
+                    except Exception as erro:  # a conversa continua; só o tipo do erro aparece
+                        escrever(f"artemis> Não consegui continuar a simulação agora ({type(erro).__name__}).")
                 else:
                     escrever("Simulação de negociação indisponível neste modo.")
                 continue

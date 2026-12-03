@@ -80,3 +80,17 @@ def test_negociar_reaproveita_cargo_e_uf_da_memoria() -> None:
     assert "Analista de sistemas" in terminal.texto
     assert "DF" in terminal.texto
     assert "Resultado da Negociação vs. Referência de Mercado" in terminal.texto
+
+
+def test_negociar_com_erro_inesperado_nao_encerra_o_chat() -> None:
+    def simular_com_erro(ler, escrever) -> None:
+        raise AttributeError("detalhe-interno")
+
+    terminal = Terminal("/negociar", "/ajuda", "/sair")
+
+    codigo = conversar(lambda _: ({"resposta_final": "ok", "passos": []}, None), terminal.ler, terminal.escrever,
+                       negociar=simular_com_erro)
+
+    assert codigo == 0
+    assert "AttributeError" in terminal.texto and "detalhe-interno" not in terminal.texto
+    assert AJUDA in terminal.texto and DESPEDIDA in terminal.texto
