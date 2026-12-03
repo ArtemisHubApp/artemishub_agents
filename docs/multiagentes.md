@@ -138,14 +138,14 @@ sequenceDiagram
     end
 ```
 
-Salário sem cargo reconhecido: se a pergunta é só de salário e o Orquestrador não acha a ocupação (nem na lembrança), o fluxo acima não roda. Um texto fixo, escrito em código, pergunta "qual é o seu cargo e em que estado você trabalha?" e a resposta sai sem Pesquisa, RAIS, redator nem fontes, com `aprovada` verdadeiro. A pergunta pede também o salário só se ele ainda não é conhecido. Se faltar só a UF (ocupação reconhecida), a consulta segue com Brasil, como antes. Pergunta que mistura salário e direitos mantém o fluxo completo. Quando a usuária já disse um cargo que não está na base (sobrou termo de ocupação nas regras, ou o LLM leu `cargo`), o texto é outro e não repete o que ela escreveu: "Não encontrei esse cargo entre as ocupações que eu consulto. Pode me dizer outro nome para ele ou a área em que você atua, como dados, engenharia ou sistemas? Se quiser, diga também o estado." (`MSG_CARGO_NAO_ENCONTRADO`; `pergunta_pendente` não muda).
+Salário sem cargo reconhecido: se a pergunta é só de salário e o Orquestrador não acha a ocupação (nem na lembrança), o fluxo acima não roda. Um texto fixo, escrito em código, pergunta "qual é o seu cargo e em que estado você trabalha?" e a resposta sai sem Pesquisa, RAIS, redator nem fontes, com `aprovada` verdadeiro. A pergunta pede também o salário só se ele ainda não é conhecido. Se faltar só a UF (ocupação reconhecida), a consulta segue com Brasil, como antes. Pergunta que mistura salário e direitos mantém o fluxo completo. Quando a usuária já disse um cargo que não está na base (nas regras, uma palavra de ocupação que não seja de conversa logo depois de um marcador como "sou", "uma", "como" ou "cargo de", em `cargo_dito`; no LLM, `cargo` preenchido), o texto é outro e não repete o que ela escreveu: "Não encontrei esse cargo entre as ocupações que eu consulto. Pode me dizer outro nome para ele ou a área em que você atua, como dados, engenharia ou sistemas? Se quiser, diga também o estado." (`MSG_CARGO_NAO_ENCONTRADO`; `pergunta_pendente` não muda).
 
 #### Formato da resposta final
 
 Montada em código pelo Orquestrador (`formatar_resposta`), depois da Validação, que não muda. A ordem das seções:
 
 1. texto do redator, já validado, sem alteração;
-2. `**Considerei:** <grupo da CBO em minúsculas> · <local> · salário de <R$ informado>.`, só em resposta de salário com dados suficientes (`linha_considerei`); o local é a UF ou "Brasil" (e então acrescenta "Me diga o seu estado e eu refino."), o salário só aparece se foi informado, e nada vem do texto da usuária;
+2. `**Considerei:** <grupo da CBO em minúsculas> · <local> · salário de <R$ informado>.`, só em resposta de salário com dados suficientes (`linha_considerei`); o local é a UF ou "Brasil" (e, se ela não citou estado, acrescenta "Me diga o seu estado e eu refino."), o salário só aparece se foi informado, e nada vem do texto da usuária;
 3. `**Limites dos dados**`, como antes;
 4. `**Fontes**`, como antes;
 5. `**Que tal perguntar:** “...”`, de uma lista fechada (`SUGESTAO_APOS_SALARIO` depois de resposta só de salário, `SUGESTAO_APOS_DIREITOS` depois de resposta só de direitos). Resposta mista, pergunta de cargo, abstenção e fora de escopo não sugerem nada.

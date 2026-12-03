@@ -35,6 +35,7 @@ from src.agentes.domain.destinos import (
 )
 from src.agentes.domain.guardrail import verificar_entrada
 from src.agentes.domain.intencao import (
+    cargo_dito,
     compara_pagamento,
     conceitos_da_comparacao,
     grupos_de_ocupacao,
@@ -211,10 +212,11 @@ def construir_grafo(
                 "destino": destino}
         if destino == "perguntar":
             pendente = "cargo" if uf else "cargo_uf"
+            dito = bool(termo) if leitura.origem == "llm" else cargo_dito(pergunta)
             return {**base, "pergunta_pendente": pendente, "salario_a_lembrar": a_lembrar,
                     "validacao": Validacao(True),  # texto fixo: nada a validar
                     "pergunta_ao_usuario": mensagem_de_pergunta(salario_conhecido=a_lembrar is not None,
-                                                                 cargo_dito=bool(termo)),
+                                                                 cargo_dito=dito),
                     "passos": [f"orquestrador: salário sem cargo reconhecido; pergunta {pendente.replace('_', ' e ')}"]}
         if destino in TEXTO_DO_DESTINO:
             return {**base, "validacao": Validacao(True), "passos": [f"orquestrador: destino {destino}"]}

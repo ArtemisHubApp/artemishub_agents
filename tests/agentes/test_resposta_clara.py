@@ -1,5 +1,8 @@
 """Resposta clara (agents#96): linha "Considerei", sugestão de próxima pergunta e ordem das seções."""
 
+import pytest
+
+from src.agentes.domain.intencao import cargo_dito
 from src.agentes.domain.modelos import Intencao
 from src.agentes.domain.resposta import (
     cortar_resposta,
@@ -81,3 +84,30 @@ def test_cortar_resposta_preserva_considerei_e_sugestao():
     assert len(cortada) <= 600
     assert "**Considerei:**" in cortada and "**Limites dos dados**" in cortada
     assert "**Fontes**" in cortada and cortada.endswith(f"“{PERGUNTA_LEI}”")
+
+
+def test_considerei_nao_convida_quando_ela_citou_um_estado_sem_dados():
+    dados = {**COM_SALARIO, "uf_pedida": "SP", "uf_usada": "BR"}
+    resposta = formatar_resposta(TEXTO_RAIS, EVIDENCIAS, dados, contexto=SO_SALARIO)
+    assert "**Considerei:** analistas de tecnologia da informação · Brasil · salário de R$ 3.000,00.\n" in resposta
+    assert "Me diga o seu estado" not in resposta
+    sem_estado = {**COM_SALARIO, "uf_pedida": "BR", "uf_usada": "BR"}
+    assert "Me diga o seu estado e eu refino." in formatar_resposta(TEXTO_RAIS, EVIDENCIAS, sem_estado,
+                                                                    contexto=SO_SALARIO)
+
+
+@pytest.mark.parametrize("pergunta", [
+    "Quanto eu deveria ganhar?", "Quanto ganho, será?", "Qual o salário médio?", "qual a media salarial",
+    "quanto devo ganhar", "tô ganhando pouco?", "é normal ganhar isso?", "quanto uma pessoa ganha",
+    "Quanto ganha uma mulher em SP?", "Quanto ganha uma pessoa promovida?",
+])
+def test_cargo_dito_falso_sem_cargo(pergunta):
+    assert cargo_dito(pergunta) is False
+
+
+@pytest.mark.parametrize("pergunta", [
+    "quanto ganha uma astronauta?", "sou astronauta em SP", "trabalho como veterinária",
+    "quanto ganha uma analista?", "atuo como astronauta", "cargo de astronauta, quanto ganha?",
+])
+def test_cargo_dito_verdadeiro_com_marcador_e_cargo(pergunta):
+    assert cargo_dito(pergunta) is True

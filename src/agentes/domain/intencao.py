@@ -61,6 +61,8 @@ _PALAVRAS_DA_PERGUNTA = {
     "geralmente", "normalmente", "hoje", "hj", "dia", "atualmente", "agora", "essa", "esse", "isso", "nessa",
     "nesse", "ganhar", "paga", "pagam", "vale", "pena", "mercado", "brasil", "quando", "comeco", "inicio",
     "iniciante", "junior", "pleno", "senior", "tem", "ter", "tenho", "anos", "ano",
+    "deveria", "devia", "devo", "deve", "sera", "medio", "salarial", "normal", "pouco", "pessoa", "promovida",
+    "promovido",
     # abreviações e escrita de chat
     "eh", "vc", "vcs", "pq", "tbm", "tb", "qto", "qnt", "ta",
 }
@@ -145,6 +147,24 @@ def termo_de_ocupacao(pergunta: str) -> str:
     if termos and set(termos) <= _DESENVOLVEDOR | _APELIDOS_DE_DEV:
         return " ".join(forma for grupo in _DESENVOLVIMENTO_DE_SISTEMAS for forma in grupo)
     return " ".join(termos)
+
+
+_MARCADOR_DE_CARGO = re.compile(r"\b(?:sou|uma|um|como|trabalho de|trabalho como|atuo como|cargo de)\s+([a-z]+)")
+
+
+def cargo_dito(pergunta: str) -> bool:
+    """Se a pergunta cita um cargo: uma palavra de ocupação logo depois de "sou", "uma", "como", "cargo de"...
+
+    Conservador de propósito: dizer "não encontrei esse cargo" sem a pessoa ter citado um é pior que pedir o cargo.
+    """
+    texto = _sem_acento(pergunta)
+    for nome in sorted(UFS.values(), key=len, reverse=True):
+        texto = re.sub(rf"\b{nome}\b", " ", texto)
+    siglas = {s.lower() for s in UFS}
+    return any(
+        palavra not in _PALAVRAS_DA_PERGUNTA and palavra not in siglas and not _parece_palavra_de_conversa(palavra)
+        for palavra in _MARCADOR_DE_CARGO.findall(texto)
+    )
 
 
 def grupos_de_ocupacao(pergunta: str) -> GruposDeOcupacao:

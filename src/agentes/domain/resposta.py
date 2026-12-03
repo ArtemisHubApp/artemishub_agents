@@ -57,14 +57,14 @@ _MARCA_CONSIDEREI = "**Considerei:**"
 _MARCA_SUGESTAO = "**Que tal perguntar:**"
 
 
-def linha_considerei(grupo: str, uf: str, salario_informado: float | None) -> str:
+def linha_considerei(grupo: str, uf: str, salario_informado: float | None, *, estado_pedido: bool = False) -> str:
     """O que a Artemis entendeu: grupo da CBO, local e salário. Só usa dados da consulta, nunca o texto da usuária."""
     brasil = uf == "BR"
     partes = [grupo.lower(), "Brasil" if brasil else uf]
     if salario_informado is not None:
         partes.append(f"salário de {brl(salario_informado)}")
     linha = f"{_MARCA_CONSIDEREI} {' · '.join(partes)}."
-    return linha + " Me diga o seu estado e eu refino." if brasil else linha
+    return linha + " Me diga o seu estado e eu refino." if brasil and not estado_pedido else linha
 
 
 def sugestao_de_pergunta(salario: bool, direitos: bool) -> str | None:
@@ -83,7 +83,8 @@ def formatar_resposta(
     secoes = [rascunho.strip()]
     if contexto and contexto.salario and dados and dados.get("suficiente"):
         informado = (dados.get("salario_informado") or {}).get("valor")
-        secoes.append(linha_considerei(dados["cbo_familia_nome"], dados["uf_usada"], informado))
+        secoes.append(linha_considerei(dados["cbo_familia_nome"], dados["uf_usada"], informado,
+                                       estado_pedido=dados.get("uf_pedida", "BR") != "BR"))
     if dados and dados.get("avisos") and "[RAIS]" in rascunho:
         secoes.append("**Limites dos dados**\n" + "\n".join(f"- {aviso}" for aviso in dados["avisos"]))
     fontes = _fontes(rascunho, evidencias, dados)
