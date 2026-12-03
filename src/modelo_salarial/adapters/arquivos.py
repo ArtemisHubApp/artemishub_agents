@@ -13,6 +13,7 @@ from src.modelo_salarial.domain.modelos import ConfiguracaoModelo, ConfiguracaoP
 RAIZ = Path(__file__).resolve().parents[3]
 CONFIGURACAO = RAIZ / "config" / "modelo_salarial.toml"
 ANOS_ESTUDO = RAIZ / "config" / "anos_estudo.csv"
+IPCA = RAIZ / "config" / "ipca_numero_indice.csv"
 
 COLUNAS = [
     "cbo", "uf", "escolaridade_codigo", "idade", "tempo_emprego_meses", "cnae_classe", "tamanho_estabelecimento",
@@ -27,6 +28,12 @@ def ler_rais(caminho: Path) -> pd.DataFrame:
 def ler_anos_estudo(caminho: Path = ANOS_ESTUDO) -> dict[int, int]:
     tabela = pd.read_csv(caminho)
     return dict(zip(tabela["escolaridade_codigo"].astype(int), tabela["anos_estudo"].astype(int), strict=True))
+
+
+def ler_ipca(caminho: Path = IPCA) -> dict[str, float]:
+    """Número-índice do IPCA por mês (`AAAA-MM`), da tabela 1737 do SIDRA/IBGE, atualizado à mão."""
+    tabela = pd.read_csv(caminho, dtype={"mes": str})
+    return dict(zip(tabela["mes"], tabela["numero_indice"].astype(float), strict=True))
 
 
 def ler_configuracao(caminho: Path = CONFIGURACAO) -> tuple[ConfiguracaoPreparo, str, str]:

@@ -1,0 +1,123 @@
+"""Tipos e regras puras da `estimar_faixa` (#53): perfil, faixa, IPCA e combinação por pesos."""
+
+from __future__ import annotations
+
+import math
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass
+
+from src.modelo_salarial.domain.modelos import SEMANAS_POR_MES, GrupoReferencia
+
+HORAS_BASE = 40
+"""Os valores mensais saem na base de 40 h por semana, como na página de arquitetura."""
+
+FONTE = "RAIS Vínculos 2025, MTE/PDET"
+
+
+@dataclass(frozen=True)
+class Perfil:
+    """O que a usuária informa. Não tem sexo, raça nem idade (RNF-14; CF, art. 7º, XXX)."""
+
+    cbo: str
+    uf: str
+    escolaridade: str
+    experiencia_anos: float
+    horas_semanais: float | None = None
+    tempo_empresa_anos: float | None = None
+    setor: str | None = None
+    porte: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.experiencia_anos < 0:
+            raise ValueError("A experiência não pode ser negativa.")
+        if self.horas_semanais is not None and not 0 < self.horas_semanais <= 80:
+            raise ValueError("A jornada precisa estar entre 1 e 80 horas por semana.")
+        if self.tempo_empresa_anos is not None and self.tempo_empresa_anos < 0:
+            raise ValueError("O tempo de empresa não pode ser negativo.")
+
+
+@dataclass(frozen=True)
+class Faixa:
+    """P25, P50 e P75 em reais por mês. É o que a usuária vê (o intervalo de 80% fica só no critério de go)."""
+
+    p25: float
+    p50: float
+    p75: float
+
+    def na_jornada(self, horas_semanais: float) -> Faixa:
+        return self.vezes(horas_semanais / HORAS_BASE)
+
+    def vezes(self, fator: float) -> Faixa:
+        return Faixa(self.p25 * fator, self.p50 * fator, self.p75 * fator)
+
+
+@dataclass(frozen=True)
+class DiferencaPorRaca:
+    raca: str
+    diferenca: float
+    abrangencia: str
+    n_mulheres: int
+    tipo: str = "bruta"
+
+
+@dataclass(frozen=True)
+class CorrecaoIpca:
+    fator: float
+    mes: str
+    aviso: str | None = None
+
+
+@dataclass(frozen=True)
+class EstimativaFaixa:
+    perfil: Perfil
+    grupo_referencia: GrupoReferencia
+    referencia: Faixa
+    """Faixa do grupo de referência com o mesmo perfil, base de 40 h. É o alvo para negociar."""
+    mercado: Faixa
+    """Faixa das mulheres (todas as raças) com o mesmo perfil, base de 40 h."""
+    diferenca: float
+    """Quanto o P50 de referência passa o de mercado, em fração (0,15 = 15%)."""
+    referencia_na_jornada: Faixa | None
+    mercado_na_jornada: Faixa | None
+    diferenca_bruta_por_raca: tuple[DiferencaPorRaca, ...]
+    aviso_diferenca_bruta: str
+    mes_referencia: str
+    fator_ipca: float
+    n_vinculos_recorte: int
+    avisos: tuple[str, ...]
+    fonte: str = FONTE
+    ano: int = 2025
+
+
+def mensal_40h(log_salario_hora: float) -> float:
+    """Do log do salário por hora para reais por mês, na base de 40 h."""
+    return math.exp(log_salario_hora) * HORAS_BASE * SEMANAS_POR_MES
+
+
+def combinar_por_pesos(valores: Mapping[str, float], pesos: Mapping[str, float]) -> float:
+    """Média ponderada (em log, aproxima o quantil da mistura). Só entram grupos com valor e peso."""
+    comuns = [g for g in valores if pesos.get(g, 0) > 0]
+    if not comuns:
+        raise ValueError("Nenhum grupo com valor e peso para combinar.")
+    total = sum(pesos[g] for g in comuns)
+    return sum(valores[g] * pesos[g] for g in comuns) / total
+
+
+def corrigir_pelo_ipca(indices: Mapping[str, float], ano_base: int, mes_referencia: str | None) -> CorrecaoIpca:
+    """Leva reais do ano base ao mês de referência: IPCA(mês) ÷ média do IPCA dos 12 meses do ano base."""
+    do_ano = [v for mes, v in indices.items() if mes.startswith(f"{ano_base}-")]
+    if len(do_ano) != 12:
+        raise ValueError(f"A tabela do IPCA precisa dos 12 meses de {ano_base} para a base da correção.")
+    base = sum(do_ano) / 12
+    ultimo = max(indices)
+    if mes_referencia is None:
+        return CorrecaoIpca(indices[ultimo] / base, ultimo)
+    if not re.fullmatch(r"\d{4}-\d{2}", mes_referencia):
+        raise ValueError(f"Mês de referência no formato AAAA-MM: {mes_referencia!r}")
+    if mes_referencia > ultimo:
+        aviso = f"O IPCA de {mes_referencia} ainda não está na tabela; os valores usam o último mês, {ultimo}."
+        return CorrecaoIpca(indices[ultimo] / base, ultimo, aviso)
+    if mes_referencia not in indices:
+        raise ValueError(f"Mês fora da tabela do IPCA: {mes_referencia} (a tabela começa em {min(indices)}).")
+    return CorrecaoIpca(indices[mes_referencia] / base, mes_referencia)
