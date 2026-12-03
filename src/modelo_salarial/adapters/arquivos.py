@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from src.modelo_salarial.domain.modelos import ConfiguracaoPreparo
+from src.modelo_salarial.domain.modelos import ConfiguracaoModelo, ConfiguracaoPreparo, CriterioGo
 
 RAIZ = Path(__file__).resolve().parents[3]
 CONFIGURACAO = RAIZ / "config" / "modelo_salarial.toml"
@@ -43,6 +43,29 @@ def ler_configuracao(caminho: Path = CONFIGURACAO) -> tuple[ConfiguracaoPreparo,
         semente=divisao["semente"],
     )
     return config, mlflow["experimento"], mlflow["uri_padrao"]
+
+
+def ler_configuracao_modelo(caminho: Path = CONFIGURACAO) -> tuple[ConfiguracaoModelo, int]:
+    """Devolve os hiperparâmetros do modelo quantílico e o tamanho mínimo de grupo do conformal."""
+    with caminho.open("rb") as arquivo:
+        bruto = tomllib.load(arquivo)
+    modelo = bruto["modelo"]
+    config = ConfiguracaoModelo(
+        quantis=tuple(modelo["quantis"]),
+        max_iteracoes=modelo["max_iteracoes"],
+        taxa_aprendizado=modelo["taxa_aprendizado"],
+        max_folhas=modelo["max_folhas"],
+        min_amostras_folha=modelo["min_amostras_folha"],
+        paradas_sem_melhora=modelo["paradas_sem_melhora"],
+        fracao_validacao=modelo["fracao_validacao"],
+    )
+    return config, bruto["conformal"]["min_grupo"]
+
+
+def ler_criterio_go(caminho: Path = CONFIGURACAO) -> CriterioGo:
+    with caminho.open("rb") as arquivo:
+        go = tomllib.load(arquivo)["go"]
+    return CriterioGo(go["ganho_minimo"], go["cobertura_minima"], go["tolerancia_cobertura"])
 
 
 def md5_do_dvc(caminho: Path) -> str:
