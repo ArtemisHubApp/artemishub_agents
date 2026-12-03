@@ -47,8 +47,9 @@ class Lembranca:
 
     Nunca o sexo, a raça ou a origem da usuária: memória com dados pessoais é vetor de viés em LLMs (relatório de
     vieses do projeto) e exige decisão de LGPD. O salário que ela informou passou a ser lembrado por decisão de
-    03/12 (sem isso a Artemis pergunta a toda hora); o valor só é usado em código (`Parametros.salario`) e nunca
-    entra em passos, log nem prompt.
+    03/12 (sem isso a Artemis pergunta a toda hora). O valor não aparece nos `passos`, nos logs nem no span
+    `consultar-rais` do Langfuse, e nunca entra num prompt de classificação de intenção; fora isso, segue como um
+    salário digitado na pergunta (consulta à RAIS, rascunho, prompt do redator e resposta).
     """
 
     salario: bool
