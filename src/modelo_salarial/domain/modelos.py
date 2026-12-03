@@ -27,3 +27,21 @@ class ConfiguracaoPreparo:
         soma = self.proporcao_treino + self.proporcao_calibracao + self.proporcao_teste
         if not math.isclose(soma, 1.0, abs_tol=1e-9):
             raise ValueError(f"As proporções de treino, calibração e teste somam {soma}, e não 1.")
+
+
+@dataclass(frozen=True)
+class Metricas:
+    """Erro de uma previsão mensal em reais. A MAPE é fração (0,59, e não 59); o R² é entre os logs."""
+
+    n: int
+    mae: float
+    mape: float
+    r2_log: float
+
+    def como_dict(self, prefixo: str) -> dict[str, float]:
+        return {
+            f"{prefixo}n": float(self.n),
+            f"{prefixo}mae": self.mae,
+            f"{prefixo}mape": self.mape,
+            f"{prefixo}r2_log": self.r2_log,
+        }
