@@ -1,0 +1,164 @@
+# Classificador de intenção por LLM: plano de implementação
+
+> **Para agentes:** use superpowers:subagent-driven-development (recomendado) ou superpowers:executing-plans, tarefa por tarefa. Os passos usam caixas `- [ ]`.
+
+**Objetivo:** o Orquestrador lê a intenção por um LLM que só classifica (JSON fechado), com as regras atuais de reserva, atrás de `INTENCAO_LLM`.
+
+**Arquitetura:** nó `classificar` no grafo (padrão Routing do LangGraph: nó com saída validada que só grava `leitura` no estado + conditional edge). O `orquestrador` continua código: confere o cargo na CBO, herda da lembrança e escolhe o destino por uma tabela. O currículo continua sendo executado pela API; o grafo só devolve o marcador.
+
+**Stack:** Python 3.12, LangGraph ≥ 1.2.23, langchain-openai (Gemini), Langfuse, pytest. Sem dependência nova.
+
+**Spec:** [2026-12-03-classificador-de-intencao-design.md](../specs/2026-12-03-classificador-de-intencao-design.md)
+
+**Pré-requisito:** o PR da #85 (regras, pergunta de cargo e UF) mesclado em `staging`; a branch parte dela. Esta feature reaproveita o destino `perguntar` e as mensagens que a #85 cria.
+
+## Restrições globais
+
+- Texto de prompt só no Langfuse: nome `artemis/intencao`, label `staging` primeiro. Nunca no repo, issue ou PR.
+- Limite do classificador: 8 s, sem retentativa (`timeout=8`, `max_retries=0`).
+- `INTENCAO_LLM` ∈ `desligada` (padrão), `sombra`, `ligada`. Qualquer outro valor vale `desligada`.
+- Em `sombra` o nó espera o LLM (até 8 s) para registrar a divergência no trace de forma confiável; a leitura usada é a das regras. A sombra serve à avaliação, não à demonstração.
+- Pergunta bloqueada pelo guardrail nunca chega ao classificador.
+- Currículo nunca entra no estado, no prompt de intenção nem no Langfuse: o grafo recebe só `tem_curriculo: bool`.
+- Lembrança nunca guarda salário. Entrada do LLM: pergunta atual, até 3 perguntas anteriores da usuária, assuntos/ocupação/UF da lembrança.
+- Testes com LLM simulado; nenhuma chamada real à cota nos testes.
+- Commits em português, Conventional Commits, terminando com a linha `Co-Authored-By` do ambiente.
+
+## Foco da revisão
+
+- LLM devolve `uf` em minúsculas ("sp"): normaliza para "SP" se está em `UFS`, senão descarta o campo.
+- LLM devolve `assuntos` vazio, ou só valores desconhecidos: vira `["outro"]`.
+- LLM devolve `salario_informado` como texto ("5 mil") ou fora da faixa: descarta o campo, mantém o resto.
+- LLM diz `curriculo` mas não há currículo anexado: pede para anexar; não analisa e não responde salário.
+- Cota estourada (429) ou resposta que não é JSON: reserva por regras, sem erro para a usuária.
+
+---
+
+### Tarefa 1: `Leitura`, validação e leitura por regras
+
+**Arquivos:**
+- Criar: `src/agentes/domain/leitura.py`
+- Testar: `tests/agentes/test_leitura.py`
+
+**Interfaces:**
+- Produz: `ASSUNTOS = ("salario", "direitos", "curriculo", "negociacao", "outro")`; `ModoIntencao = Literal["desligada", "sombra", "ligada"]`; `@dataclass(frozen=True) Leitura(assuntos: frozenset[str], cargo: str | None, uf: str | None, salario_informado: float | None, refere_curriculo: bool, origem: Literal["llm", "regras"])`; `validar_leitura(bruto: object) -> Leitura | None`; `leitura_das_regras(pergunta: str) -> Leitura`; `modo_de_ambiente(valor: str | None) -> ModoIntencao`.
+- Consome: `interpretar`, `extrair_uf`, `extrair_salario`, `termo_de_ocupacao` de `domain/intencao.py`; `UFS`, `PISO_SALARIO`.
+
+- [ ] **Passo 1: testes que falham** em `test_leitura.py`: `test_valor_fora_do_esquema_e_descartado` (`{"assuntos": ["salario", "clima"]}` → `{"salario"}`), `test_assuntos_vazios_viram_outro`, `test_campo_a_mais_invalida_a_leitura` (`validar_leitura({"assuntos": ["salario"], "x": 1}) is None`), `test_json_que_nao_e_objeto_e_none` (lista, texto, `None`), `test_uf_minuscula_e_normalizada`, `test_uf_invalida_e_descartada`, `test_salario_como_texto_e_descartado`, `test_salario_abaixo_do_piso_e_descartado`, `test_cargo_acima_de_100_caracteres_e_descartado`, `test_leitura_das_regras_marca_origem_regras` (`"quanto ganha uma analista de sistemas em SP?"` → `salario`, UF `SP`), `test_modo_de_ambiente` (`None`, `""`, `"LIGADA"`, `"xyz"` → `desligada` / `desligada` / `ligada` / `desligada`).
+- [ ] **Passo 2:** `uv run pytest tests/agentes/test_leitura.py -q` → falha por módulo inexistente.
+- [ ] **Passo 3:** implementar o módulo. Validação à mão no estilo de `domain/curriculo.interpretar_saida` (sem Pydantic no domínio); campo inválido isolado vira `None`, objeto com chave desconhecida ou que não é dict devolve `None`; `refere_curriculo` não booleano vale `False`; o campo `falta` do JSON é aceito e ignorado.
+- [ ] **Passo 4:** mesmo comando → passa.
+- [ ] **Passo 5:** commit `feat: leitura da intenção com esquema fechado (#86)`.
+
+### Tarefa 2: tabela de destinos
+
+**Arquivos:**
+- Criar: `src/agentes/domain/destinos.py`
+- Testar: `tests/agentes/test_destinos.py`
+
+**Interfaces:**
+- Produz: `Destino = Literal["consulta", "curriculo", "anexar_curriculo", "negociacao", "perguntar", "fora_de_escopo"]`; `decidir_destino(leitura: Leitura, *, tem_curriculo: bool, cargo_reconhecido: bool) -> Destino`; `MSG_ANEXAR_CURRICULO`, `MSG_NEGOCIACAO_INDISPONIVEL` (texto fixo, aprovado pela Amanda antes do commit).
+- Consome: `Leitura`.
+
+Se a #85 já criou o destino `perguntar` e a mensagem de cargo e UF, reaproveite-os em vez de criar outros; a precedência abaixo prevalece.
+
+Precedência, do primeiro que valer: `curriculo` com `tem_curriculo` → `curriculo`; `curriculo` sem → `anexar_curriculo`; `negociacao` → `negociacao`; `salario` sem `cargo_reconhecido` → `perguntar`; `salario` ou `direitos` → `consulta`; senão `fora_de_escopo`.
+
+- [ ] **Passo 1:** testes `test_curriculo_vence_salario_com_curriculo_anexado`, `test_curriculo_sem_anexo_pede_anexar`, `test_negociacao_vai_para_o_gancho`, `test_salario_sem_cargo_pergunta`, `test_direitos_sem_cargo_consulta`, `test_salario_e_direitos_com_cargo_consulta`, `test_outro_e_fora_de_escopo`, `test_negociacao_vence_salario`.
+- [ ] **Passo 2:** rodar e ver falhar.
+- [ ] **Passo 3:** implementar `decidir_destino` (função pura) e as duas mensagens.
+- [ ] **Passo 4:** rodar e ver passar.
+- [ ] **Passo 5:** commit `feat: tabela de destinos do Orquestrador (#86)`.
+
+### Tarefa 3: porta e adaptador do LLM
+
+**Arquivos:**
+- Modificar: `src/agentes/application/portas.py` (porta `ClassificadorDeIntencao`)
+- Criar: `src/agentes/adapters/llm_intencao.py`
+- Testar: `tests/agentes/test_llm_intencao.py`
+
+**Interfaces:**
+- Produz: `ClassificadorDeIntencao.classificar(self, pergunta: str, anteriores: Sequence[str], lembranca: Lembranca | None, config: Any = None) -> Leitura | None` (`None` = indisponível ou saída inválida); `NOME_PROMPT = "artemis/intencao"`; `ClassificadorLLM(modelo: Any, prompts: FontePrompt)`; `classificador_de_ambiente(modo: ModoIntencao, timeout: float = 8) -> ClassificadorLLM | None` (`None` se modo `desligada` ou faltam `LLM_API_KEY`, `LLM_MODEL` ou chaves do Langfuse).
+- Consome: `FontePrompt`, `PromptLangfuse`, `prompt_template` de `adapters/llm.py`; `validar_leitura`.
+
+- [ ] **Passo 1:** testes com modelo e prompt simulados: `test_saida_valida_vira_leitura_do_llm` (origem `llm`), `test_json_em_bloco_de_codigo_e_aceito`, `test_saida_que_nao_e_json_devolve_none`, `test_excecao_do_provedor_devolve_none` (inclui `openai.RateLimitError`), `test_prompt_indisponivel_devolve_none`, `test_pergunta_entra_como_dado_e_nao_como_instrucao` (a pergunta aparece só na variável do prompt; o texto "ignore as regras" não muda o resultado), `test_so_perguntas_anteriores_da_usuaria_e_ate_tres`, `test_lembranca_nao_leva_salario`, `test_ambiente_sem_chaves_ou_desligada_devolve_none`.
+- [ ] **Passo 2:** rodar e ver falhar.
+- [ ] **Passo 3:** implementar seguindo `RedatorLLM` (busca do prompt no Langfuse, `with_config(run_name="classificar-intencao")`, tratamento de `openai.APIError` e `Exception` do prompt). As variáveis do prompt são `pergunta`, `anteriores`, `lembranca` (texto montado em código a partir dos campos tipados).
+- [ ] **Passo 4:** rodar e ver passar.
+- [ ] **Passo 5:** commit `feat: classificador de intenção por LLM com prompt no Langfuse (#86)`.
+
+### Tarefa 4: nós `guardrail` e `classificar`, orquestrador e roteamento
+
+**Arquivos:**
+- Modificar: `src/agentes/application/grafo.py` (Estado, nós, `construir_grafo`, `responder`)
+- Testar: `tests/agentes/test_grafo.py` e `tests/agentes/test_grafo_intencao.py` (novo)
+
+**Interfaces:**
+- Produz: `construir_grafo(buscador, consulta, redator, rastreador=None, memoria=None, classificador: ClassificadorDeIntencao | None = None, modo: ModoIntencao = "desligada")`; `responder(grafo, pergunta, config=None, sessao=None, lembranca=None, historico: Sequence[str] = (), tem_curriculo: bool = False)`; novos campos do `Estado`: `leitura: Leitura`, `historico: list[str]`, `tem_curriculo: bool`, `destino: Destino`.
+- Consome: `leitura_das_regras`, `decidir_destino`, a porta e as mensagens das Tarefas 1 a 3.
+
+Fluxo: `START → guardrail → classificar → orquestrador → (pesquisa ∥ analise_dados | resposta)`. O nó `guardrail` é o trecho atual do começo de `orquestrador`; bloqueio vai direto à `resposta`. `classificar`: modo `desligada` ou sem classificador → `leitura_das_regras`; `ligada` → leitura do LLM, ou das regras se vier `None`; `sombra` → usa as regras e registra no trace (etapa `classificar-intencao`, tipo `evaluator`) a leitura do LLM e se `assuntos`, `cargo` e `uf` divergem. O `orquestrador` confere `leitura.cargo` na CBO (`buscar_ocupacao_por_grupos`; cargo não achado não vira ocupação), herda da lembrança como hoje, calcula `cargo_reconhecido` e `decidir_destino`. A conditional edge tem mapa explícito e ramo de reserva `resposta`. Os destinos `curriculo`, `anexar_curriculo`, `negociacao` e `perguntar` terminam em `resposta`; `curriculo` devolve o marcador no estado (`destino == "curriculo"`) sem texto.
+
+- [ ] **Passo 1:** testes em `test_grafo_intencao.py` com `ClassificadorFake` (devolve a `Leitura` ou `None`): `test_gria_e_erro_de_digitacao_com_llm` ("sou dev e ganho 5000, eh justo?" com leitura `cargo="desenvolvedor de sistemas"`, `salario` → consulta e UF `BR`), `test_desligada_nao_chama_o_classificador`, `test_ligada_com_none_cai_nas_regras`, `test_sombra_responde_igual_as_regras_e_registra_divergencia`, `test_guardrail_nao_chama_o_classificador`, `test_cargo_inventado_e_descartado_pela_cbo`, `test_competencias_com_curriculo_marca_destino_curriculo`, `test_competencias_sem_curriculo_pede_anexar`, `test_negociacao_responde_mensagem_do_gancho`, `test_salario_sem_cargo_pergunta_sem_redator_e_sem_dados_da_rais` (o `RedatorFake` não é chamado; `dados_salariais` é `None`), `test_valor_inesperado_de_destino_cai_em_resposta`, `test_injecao_na_pergunta_nao_muda_destino` (leitura fixa; a pergunta com instrução embutida segue o destino da leitura), `test_historico_chega_ao_classificador`. Os testes antigos de `test_grafo.py` devem continuar passando sem alteração (modo `desligada`).
+- [ ] **Passo 2:** rodar `uv run pytest tests/agentes -q` e ver só os novos falharem.
+- [ ] **Passo 3:** refatorar `grafo.py` conforme o fluxo acima, sem mudar o comportamento no modo `desligada`.
+- [ ] **Passo 4:** `uv run pytest -q` completo → tudo passa.
+- [ ] **Passo 5:** commit `feat: nó classificar e roteamento por destinos no grafo (#86)`.
+
+### Tarefa 5: lembrança com `pergunta_pendente`, contrato e API
+
+**Arquivos:**
+- Modificar: `src/agentes/domain/modelos.py` (`Lembranca.pergunta_pendente: Literal["cargo", "uf", "cargo_uf"] | None = None`)
+- Modificar: `contratos/responder.v1.schema.json` (campo opcional em `lembranca`, fora de `required`), `src/agentes/adapters/api.py` (`_Lembranca`, `responder_com_grafo`, `Pedido.historico` passa a ser usado, `tem_curriculo`, marcador `curriculo`), `src/agentes/application/grafo.py` (`_lembrar` grava `pergunta_pendente` quando o destino é `perguntar`)
+- Testar: `tests/agentes/test_api_responder.py`, `tests/agentes/test_memoria.py`
+
+**Interfaces:**
+- Consome: `Destino`, `Estado.destino`. Produz: pedido e resposta com `lembranca.pergunta_pendente` (opcional, compatível com o backend atual).
+
+- [ ] **Passo 1:** testes `test_schema_aceita_lembranca_sem_pergunta_pendente`, `test_schema_aceita_pergunta_pendente_valida`, `test_schema_recusa_pergunta_pendente_desconhecida`, `test_pedido_aceita_pergunta_pendente`, `test_perguntar_grava_pergunta_pendente_na_lembranca_sem_salario`, `test_marcador_curriculo_roda_analise_na_api` (o grafo termina com `destino == "curriculo"` e a API chama `analisar_curriculo`; o texto do currículo não aparece no estado), `test_curriculo_nao_chega_ao_classificador`, `test_historico_vira_perguntas_anteriores_da_usuaria`.
+- [ ] **Passo 2:** rodar e ver falhar.
+- [ ] **Passo 3:** implementar. `_resposta_do_curriculo` deixa de decidir por `pede_analise`: a API roda o grafo com `tem_curriculo=True` e, se `estado["destino"] == "curriculo"`, chama `analisar_curriculo` e monta a resposta como hoje. `pede_analise` passa a ser usado só pela leitura por regras (reserva).
+- [ ] **Passo 4:** `uv run pytest -q` → passa.
+- [ ] **Passo 5:** commit `feat: pergunta pendente na lembrança e currículo pelo marcador do grafo (#86)`. No PR, abrir issue de acompanhamento no `artemishub_backend` para guardar e devolver o campo, e fazer o teste de contrato do lado dele.
+
+### Tarefa 6: avaliação antes e depois
+
+**Arquivos:**
+- Criar: `avaliacao/intencao/medir.py`, `avaliacao/intencao/README.md`, `avaliacao/intencao/casos_da_amanda.jsonl`
+- Testar: `tests/agentes/test_avaliacao_intencao.py`
+
+**Interfaces:**
+- Produz: `acuracia(casos: Iterable[dict], classificar: Callable[[str], Leitura]) -> dict[str, float]` com as chaves `intencao`, `cargo`, `uf`; linha de comando `uv run python avaliacao/intencao/medir.py --conjunto development --modo regras|llm`.
+- Consome: `evaluation/golden_development.jsonl` e `golden_holdout.jsonl` do agents#63 (precisam estar na base).
+
+- [ ] **Passo 1:** testes `test_acuracia_conta_acertos_por_campo`, `test_caso_sem_campo_esperado_nao_entra_na_conta`, `test_modo_llm_exige_confirmacao_para_chamar_a_cota` (o script recusa rodar sem `--confirmo-cota` e limita `--max-chamadas`, padrão 20), `test_casos_da_amanda_carregam`.
+- [ ] **Passo 2:** rodar e ver falhar.
+- [ ] **Passo 3:** implementar o script. Os casos da Amanda (dados inventados) são "sou dev e ganho 5000, eh justo?" e "o que falta de competencias pra eu ganhar mais que ganho atualmente?" (com currículo), mais variações de gíria e erro de digitação. Rodar `--modo regras` no `development` para registrar o antes; o `--modo llm` só depois do ok da Amanda (cota). O `holdout` roda uma vez, no fim.
+- [ ] **Passo 4:** rodar e ver passar.
+- [ ] **Passo 5:** commit `test: avaliação da intenção no golden set, antes e depois (#86)`.
+
+### Tarefa 7: documentação do repo
+
+**Arquivos:**
+- Modificar: `README.md` (chave `INTENCAO_LLM`, modo sombra, prompt `artemis/intencao`), `docs/multiagentes.md` (nó `classificar`, tabela de destinos, reserva), `.env.example` (`INTENCAO_LLM=desligada`)
+
+- [ ] **Passo 1:** atualizar os três arquivos; o diagrama do `docs/multiagentes.md` passa a ter `guardrail` e `classificar`, e o trecho "o roteamento é código, nunca decisão do LLM" é reescrito: o LLM só classifica e o código decide.
+- [ ] **Passo 2:** `uv run pytest -q` completo e `uv run ruff check .` (se o repo usar) → limpos.
+- [ ] **Passo 3:** commit `docs: classificador de intenção, chave e modo sombra (#86)`.
+
+### Tarefa 8: ADR-015 e site, no `artemishub_docs` (PR separado)
+
+**Arquivos (repo `artemishub_docs`):**
+- Criar: `docs/adr/015-leitura-de-intencao-por-llm.md` (formato do ADR-002; status "proposto")
+- Modificar: `mkdocs.yml` (nav), `docs/adr/index.md` (tabela), página Arquitetura multiagente do site
+
+- [ ] **Passo 1:** worktree: `python scripts/worktree.py new docs docs/<nº da issue>-adr-015-leitura-de-intencao`; abrir issue no `artemishub_docs` se não existir (procurar duplicata antes).
+- [ ] **Passo 2:** escrever o ADR com contexto (o roteamento por regras falha com gíria e erro de digitação), decisão (nó classificador, JSON fechado, código roteia, reserva por regras, chave e sombra), alternativas (A, B, C da spec), consequências (uma chamada a mais por pergunta na cota gratuita, prompt no Langfuse, lembrança com `pergunta_pendente`) e a **decisão registrada sobre a negociação**: o gancho existe e não roteia; a persistência do estado entre turnos fica **proposta** como "estado no backend, agents sem estado", com a decisão final em docs#50. O ADR **substitui parcialmente** a decisão de que o roteamento é só código.
+- [ ] **Passo 3:** atualizar nav, tabela e a página do site; `mkdocs build --strict` → sem erro.
+- [ ] **Passo 4:** commit `docs: ADR-015 leitura de intenção por LLM (#<issue>)`; PRs citam um ao outro.
+
+### Verificação final
+
+- [ ] `uv run pytest -q` completo passa em ambos os modos (`INTENCAO_LLM` não definida).
+- [ ] Rodar a API na worktree em porta própria (não usar 5173, 8000, 8002, 8011, 5432) e testar à mão, poucas chamadas: "sou dev e ganho 5000, eh justo?" e "qual o clima de hoje?" (esperado: fora de escopo).
+- [ ] PR para `staging` com `Closes #86`, o antes e depois do golden set, a lista do que não foi testado e a menção ao ADR-015 e ao PR do site.
