@@ -10,9 +10,10 @@ Destino = Literal[
     "consulta", "curriculo", "anexar_curriculo", "negociacao", "perguntar", "fora_de_escopo"
 ]
 
-# Textos provisórios: aguardam a aprovação da dona do produto.
+# Textos aprovados pela dona do produto em 03/12.
 MSG_ANEXAR_CURRICULO = (
-    'Para analisar o seu currículo, anexe-o em "Meu currículo" e me pergunte de novo.'
+    'Ainda não vejo o seu currículo por aqui. Anexe-o em "Meu currículo" e me pergunte de novo: '
+    "eu mostro suas competências, seus pontos fortes e o que dá para melhorar."
 )
 MSG_NEGOCIACAO_INDISPONIVEL = (
     "A simulação de negociação ainda não está disponível por aqui. Enquanto isso, posso "

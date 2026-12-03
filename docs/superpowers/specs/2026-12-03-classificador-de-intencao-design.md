@@ -154,4 +154,4 @@ README e `AGENTS.md` do repo (a chave, o modo sombra, o nó novo), `docs/multiag
 - **`compara_pagamento`:** a regex continua valendo no Orquestrador com o LLM ligado e pode fazer uma consulta de direitos a partir de um `outro` do LLM. É determinístico e seguro; ficou como comportamento conhecido.
 - **Latência da sombra:** em `sombra` todo pedido espera o LLM, até 8 s, antes de responder pelas regras. Não usar `sombra` na demonstração.
 - **`anexar_curriculo`** vale também para a leitura por regras: pergunta que pede análise do currículo sem currículo anexado recebe o texto de anexar.
-- **Textos provisórios:** `MSG_ANEXAR_CURRICULO` e `MSG_NEGOCIACAO_INDISPONIVEL` são rascunhos, à espera da aprovação da dona do produto.
+- **Textos aprovados:** `MSG_ANEXAR_CURRICULO` (novo texto) e `MSG_NEGOCIACAO_INDISPONIVEL` (texto inalterado) foram aprovados pela dona do produto em 03/12.

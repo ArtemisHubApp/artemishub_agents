@@ -396,7 +396,9 @@ def test_sem_curriculo_anexado_pede_para_anexar():
     cliente, _ = montar_com(analista, ClassificadorGuarda(_leitura_curriculo()), "ligada")
     r = cliente.post("/v1/responder", json=pedido(pergunta="me ajuda a me posicionar melhor?"),
                      headers=AUTORIZACAO).json()
-    assert "anexe" in r["resposta"] and analista.pedidos == []
+    assert r["resposta"] == (
+        'Ainda não vejo o seu currículo por aqui. Anexe-o em "Meu currículo" e me pergunte de novo: eu mostro suas '
+        "competências, seus pontos fortes e o que dá para melhorar.") and analista.pedidos == []
 
 
 def test_historico_vira_perguntas_anteriores_da_usuaria():
