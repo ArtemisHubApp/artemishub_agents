@@ -21,3 +21,23 @@ def test_cli_baseline_ponta_a_ponta(tmp_path, monkeypatch, capsys, dados_sinteti
     assert set(runs["params.versao_dados"]) == {"feedbeef"}
     saida = capsys.readouterr().out
     assert "baseline-mediana-cbo-uf" in saida and "Meta do go" in saida
+
+
+def test_cli_comparar_ponta_a_ponta(tmp_path, monkeypatch, capsys, dados_sinteticos):
+    pytest.importorskip("lazypredict")
+    parquet = tmp_path / "rais_stem_2025_brasil.parquet"
+    dados_sinteticos.to_parquet(parquet)
+    (tmp_path / "rais_stem_2025_brasil.parquet.dvc").write_text("outs:\n- md5: feedbeef\n  path: x\n")
+    uri = f"sqlite:///{tmp_path}/mlflow.db"
+    monkeypatch.setenv("MLFLOW_TRACKING_URI", uri)
+    saida = tmp_path / "comparacao.md"
+
+    main(["comparar", "--parquet", str(parquet), "--amostra-treino", "300", "--amostra-teste", "100",
+          "--modelos", "DummyRegressor,Ridge", "--saida", str(saida)])
+
+    mlflow.set_tracking_uri(uri)
+    runs = mlflow.search_runs(experiment_names=["modelo-faixa-salarial"])
+    assert list(runs["tags.mlflow.runName"]) == ["comparacao-lazypredict"]
+    assert runs["metrics.Ridge__r2"].notna().all()
+    assert "| 1 | Ridge |" in saida.read_text(encoding="utf-8")
+    assert "| # | Modelo |" in capsys.readouterr().out

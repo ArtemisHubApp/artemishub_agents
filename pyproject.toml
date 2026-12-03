@@ -35,6 +35,7 @@ dev = [
     "ruff>=0.17.5",
 ]
 ml = [
+    "lazypredict>=0.4.0",
     "mlflow>=3.18.0",
 ]
 

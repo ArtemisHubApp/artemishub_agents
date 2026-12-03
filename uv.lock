@@ -329,6 +329,7 @@ leitor = [
     { name = "uvicorn" },
 ]
 ml = [
+    { name = "lazypredict" },
     { name = "mlflow" },
 ]
 
@@ -369,7 +370,10 @@ leitor = [
     { name = "pytesseract", specifier = ">=0.3.13" },
     { name = "uvicorn", specifier = ">=0.30" },
 ]
-ml = [{ name = "mlflow", specifier = ">=3.18.0" }]
+ml = [
+    { name = "lazypredict", specifier = ">=0.4.0" },
+    { name = "mlflow", specifier = ">=3.18.0" },
+]
 
 [[package]]
 name = "artemishub-rag"
@@ -2866,6 +2870,23 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/d9/23/d2c8308466a6831043ac3518e480c2e1a06b21a13e0a8f6542ab29cf592a/lazy_importer-0.1.0.tar.gz", hash = "sha256:b2e296716ce015c0cd80e57b940e52727c5b934b34b8656d5ce06bdd0ee5fbdd", size = 84008, upload-time = "2026-10-20T00:36:58.369Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/0a/28/7ded071d0975dcc6d5d106ffbf7b3ca420f7caa3b8a235fa604b6e37032a/lazy_importer-0.1.0-py3-none-any.whl", hash = "sha256:bd93fab7bef18e842eea02b839410954d37889140dc64ca4d9680aec6880c739", size = 12580, upload-time = "2026-10-20T00:36:57.176Z" },
+]
+
+[[package]]
+name = "lazypredict"
+version = "0.4.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "click" },
+    { name = "joblib" },
+    { name = "numpy" },
+    { name = "pandas" },
+    { name = "scikit-learn" },
+    { name = "tqdm" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/27/6f/4e64ff47117c2a667896fb13cc9f9769e45faeb0e8a1073076dc946ae8ea/lazypredict-0.4.0.tar.gz", hash = "sha256:b64ac2bffd027f5bb80b0fc57924a8c9ac1c8f5ae6970d534a016852bc46e024", size = 149457, upload-time = "2026-10-31T01:38:24.915Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/33/0c/f707da8e6aaa605405f6e6723087c3399cb2635461868bcfec9eecd1120b/lazypredict-0.4.0-py3-none-any.whl", hash = "sha256:afd2a694e5d7acfb054e7cbf6f62ad87399391d9c8db54b39ee416d5a189249b", size = 88191, upload-time = "2026-10-31T01:38:23.525Z" },
 ]
 
 [[package]]

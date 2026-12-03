@@ -14,7 +14,7 @@ class RegistroFalso:
     def __init__(self):
         self.execucoes = []
 
-    def registrar(self, execucao, parametros, metricas):
+    def registrar(self, execucao, parametros, metricas, artefatos=None):
         self.execucoes.append((execucao, parametros, metricas))
         return str(len(self.execucoes))
 
