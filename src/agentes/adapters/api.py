@@ -33,7 +33,7 @@ from src.agentes.adapters.rastreio import (
 )
 from src.agentes.adapters.salarios_rais import ConsultaRais
 from src.agentes.application.curriculo import AnalistaDeCurriculo, analisar_curriculo
-from src.agentes.application.grafo import MAX_ANTERIORES, TEMA_IGUALDADE, Estado, construir_grafo
+from src.agentes.application.grafo import TEMA_IGUALDADE, Estado, construir_grafo
 from src.agentes.application.portas import FonteIndisponivel, RastreadorNulo
 from src.agentes.demo import carregar_ambiente
 from src.agentes.domain.leitura import modo_de_ambiente
@@ -98,14 +98,15 @@ class Pedido(_Contrato):
 Responder = Callable[[Pedido], "tuple[Estado, str | None] | dict[str, Any]"]
 
 
-def _resposta_do_curriculo(pedido: Pedido, analista: AnalistaDeCurriculo | None,
-                           rastreador: LangfuseRastreador | RastreadorNulo, trace_id: str | None) -> dict[str, Any]:
-    """Roda a análise do currículo anexado e monta a resposta; só o código da API vê o texto dele."""
-    curriculo = pedido.curriculo
-    assert curriculo is not None
+def _resposta_do_curriculo(pedido: Pedido, curriculo: _Curriculo, analista: AnalistaDeCurriculo | None,
+                           rastreador: LangfuseRastreador | RastreadorNulo) -> dict[str, Any]:
+    """Roda a análise do currículo anexado e monta a resposta; só o código da API vê o texto dele.
+
+    `trace_id` fica None, como sempre foi nesta resposta: o trace do grafo não tem a análise (ela roda fora dele).
+    """
     analise = analisar_curriculo(analista, rastreador, pedido.pergunta, curriculo.texto, curriculo.objetivo)
     return {"resposta": cortar_resposta(_limpo(analise.texto), MAX_RESPOSTA), "aprovada": analise.aprovada,
-            "bloqueada": False, "fora_de_escopo": False, "lembranca": None, "trace_id": trace_id,
+            "bloqueada": False, "fora_de_escopo": False, "lembranca": None, "trace_id": None,
             "passos": [analise.passo]}
 
 
@@ -116,12 +117,12 @@ def responder_com_grafo(grafo: Any, rastreador: LangfuseRastreador | RastreadorN
         if pedido.lembranca:
             campos = pedido.lembranca.model_dump()
             lembranca = Lembranca(**{**campos, "uf": campos["uf"] or "BR"})
-        anteriores = [troca.pergunta for troca in pedido.historico][-MAX_ANTERIORES:]  # só as dela, nunca a Artemis
+        anteriores = [troca.pergunta for troca in pedido.historico]  # só as dela; o grafo guarda as últimas
         estado, trace_id = rastrear_para_api(rastreador, grafo, pedido.pergunta, contexto, sessao=pedido.sessao,
                                              lembranca=lembranca, usuaria_ref=pedido.usuaria_ref,
                                              historico=anteriores, tem_curriculo=pedido.curriculo is not None)
         if pedido.curriculo is not None and not estado.get("bloqueio") and estado.get("destino") == "curriculo":
-            return _resposta_do_curriculo(pedido, analista, rastreador, trace_id)
+            return _resposta_do_curriculo(pedido, pedido.curriculo, analista, rastreador)
         return estado, trace_id
 
     return responder

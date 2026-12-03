@@ -132,8 +132,9 @@ def _responder_no_trace(rastreador: LangfuseRastreador, grafo: Any, pergunta: st
             estado = responder(grafo, pergunta, {"callbacks": [CallbackHandler()], "run_name": "fluxo-multiagente"},
                                sessao=sessao, lembranca=lembranca, historico=historico, tem_curriculo=tem_curriculo)
         raiz.update(output=estado["resposta_final"], metadata=metadata_do_resultado(estado))
-        for nome, valor, tipo in scores_do_resultado(estado):
-            raiz.score_trace(name=nome, value=valor, data_type=tipo)
+        if estado.get("destino") != "curriculo":  # a análise roda fora do grafo: score aqui seria enganoso
+            for nome, valor, tipo in scores_do_resultado(estado):
+                raiz.score_trace(name=nome, value=valor, data_type=tipo)
         return estado, raiz.trace_id
 
 

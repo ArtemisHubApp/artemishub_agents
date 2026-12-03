@@ -29,7 +29,7 @@ _SOBRE_O_PERFIL = re.compile(
 )
 # O que falta, o que melhorar, o que eu preciso: com isso, falar do perfil é pedir a análise mesmo citando salário.
 _LACUNA_OU_MELHORIA = re.compile(
-    r"\b(falta|faltam|faltando|melhor(?:ar|ia|ias|es)|desenvolver|preciso|meu|minha|meus|minhas)\b", re.IGNORECASE)
+    r"\b(falta|faltam|faltando|melhor(?:ar|ia|ias|es)|desenvolver|preciso)\b", re.IGNORECASE)
 # Link, marcação de link, valor ou percentual em texto livre: não vieram de dado conferido.
 _NAO_CONFERIVEL = re.compile(r"https?://|www\.|\]\(|R\$|\d\s?%|\breais\b", re.IGNORECASE)
 
@@ -59,7 +59,10 @@ def pede_analise(pergunta: str) -> bool:
         return True
     if not _SOBRE_O_PERFIL.search(pergunta):
         return False
-    return interpretar(pergunta).fora_de_escopo or bool(_LACUNA_OU_MELHORIA.search(pergunta))
+    intencao = interpretar(pergunta)
+    if intencao.fora_de_escopo:
+        return True
+    return not intencao.direitos and bool(_LACUNA_OU_MELHORIA.search(pergunta))
 
 
 def _limpo(texto: object, maximo: int) -> str:
