@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 DadosSalariais = dict[str, Any]
 """Saída de `src.salarios.consultar`: números por sexo, diferença bruta, fonte e avisos."""
@@ -43,10 +43,16 @@ class Parametros:
 
 @dataclass(frozen=True)
 class Lembranca:
-    """O que a conversa lembra entre perguntas: só a intenção, a ocupação e o lugar.
+    """O que a conversa lembra entre perguntas: intenção, ocupação, lugar, o que foi perguntado e o salário dela.
 
-    Nunca o valor do salário, o sexo, a raça ou a origem da usuária: memória com dados pessoais é vetor de viés
-    em LLMs (relatório de vieses do projeto) e exige decisão de LGPD.
+    Nunca o sexo, a raça ou a origem da usuária: memória com dados pessoais é vetor de viés em LLMs (relatório de
+    vieses do projeto) e exige decisão de LGPD. O salário que ela informou passou a ser lembrado por decisão de
+    03/12 (sem isso a Artemis pergunta a toda hora). O valor não aparece nos `passos`, nos logs, no span
+    `consultar-rais` (só um booleano) nem em prompt de classificação de intenção. Mas o `CallbackHandler` do
+    LangGraph grava o estado de cada nó no Langfuse, então `parametros.salario` e `lembranca.salario_informado`
+    chegam lá como o salário digitado na pergunta já chegava (decisão de 24/11). Só vale para a mesma ocupação
+    da lembrança (ou para a resposta ao que foi perguntado); o resto segue como salário digitado (consulta à
+    RAIS, rascunho, prompt do redator e resposta).
     """
 
     salario: bool
@@ -55,6 +61,8 @@ class Lembranca:
     cbo_familia_nome: str | None
     ocupacao: str | None
     uf: str
+    pergunta_pendente: Literal["cargo", "uf", "cargo_uf"] | None = None  # o que a Artemis perguntou e espera
+    salario_informado: float | None = None
 
 
 @dataclass(frozen=True)
