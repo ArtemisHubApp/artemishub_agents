@@ -17,12 +17,19 @@ from pydantic import BaseModel, Field
 
 from src.agentes.adapters.llm import FontePrompt, PromptLangfuse, prompt_template
 from src.agentes.domain.negociacao import (
+    MAX_CHARS_CARGO,
+    MSG_PEDIR_REPETICAO,
+    STATUS_VALIDOS,
     ContextoNegociacao,
     MensagemNegociacao,
     StatusNegociacao,
     TurnoNegociador,
+    cortar_fala_da_usuaria,
     feedback_padrao,
+    formatar_historico,
     formatar_reais,
+    higienizar_fala,
+    higienizar_uf,
     resposta_padrao_recrutador,
 )
 
@@ -44,6 +51,7 @@ class SaidaEstruturadaNegociador(BaseModel):
 
 
 def _variaveis_comuns(contexto: ContextoNegociacao, historico: list[MensagemNegociacao]) -> dict[str, str]:
+    """Monta as variáveis do prompt; `historico`, `cargo` e `uf` são texto não confiável e vão higienizados."""
     ref = contexto.referencia
     referencia_txt = (
         f"piso {formatar_reais(ref.piso)}, mediana {formatar_reais(ref.mediana)}, "
@@ -51,25 +59,35 @@ def _variaveis_comuns(contexto: ContextoNegociacao, historico: list[MensagemNego
         if ref
         else "não disponível"
     )
-    historico_txt = (
-        "\n".join(
-            f"{'Recrutador' if m.papel == 'recrutador' else 'Usuária'}: {m.conteudo}" for m in historico
-        )
-        or "(início da simulação)"
-    )
     return {
         "cenario": contexto.cenario,
         "perfil_recrutador": contexto.perfil,
-        "cargo": contexto.cargo,
-        "uf": contexto.uf,
+        "cargo": higienizar_fala(contexto.cargo, MAX_CHARS_CARGO),
+        "uf": higienizar_uf(contexto.uf),
         "referencia_salarial": referencia_txt,
         "salario_alvo": formatar_reais(contexto.salario_alvo) if contexto.salario_alvo else "não informado",
-        "historico": historico_txt,
+        "historico": formatar_historico(historico),
     }
 
 
 def _contar_turnos_recrutador(historico: list[MensagemNegociacao]) -> int:
     return sum(1 for m in historico if m.papel == "recrutador") + 1
+
+
+def _turno_neutro() -> TurnoNegociador:
+    """Pede para a usuária repetir; não fecha acordo nem usa o fallback offline."""
+    return TurnoNegociador(resposta_recrutador=MSG_PEDIR_REPETICAO, status_negociacao="em_andamento")
+
+
+def _validar_turno(saida: Any) -> TurnoNegociador:
+    """Trata a saída do modelo como não confiável: tipo, status e texto são conferidos."""
+    if not isinstance(saida, SaidaEstruturadaNegociador) or saida.status_negociacao not in STATUS_VALIDOS:
+        return _turno_neutro()
+    resposta = saida.resposta_recrutador
+    resposta = cortar_fala_da_usuaria(resposta) if isinstance(resposta, str) else ""
+    if not resposta:
+        return _turno_neutro()
+    return TurnoNegociador(resposta_recrutador=resposta, status_negociacao=saida.status_negociacao)
 
 
 class NegociadorPadrao:
@@ -123,10 +141,10 @@ class NegociadorGemini:
         except openai.APIError as erro:
             log.warning("LLM indisponível (%s); usando fallback.", type(erro).__name__)
             return resposta_padrao_recrutador(contexto, historico, turnos)
-        return TurnoNegociador(
-            resposta_recrutador=saida.resposta_recrutador.strip(),
-            status_negociacao=saida.status_negociacao,
-        )
+        except Exception as erro:  # saída malformada ou erro inesperado: nunca derruba a simulação
+            log.warning("Saída do LLM inutilizável (%s); pedindo repetição.", type(erro).__name__)
+            return _turno_neutro()
+        return _validar_turno(saida)
 
 
 class AvaliadorGemini:
@@ -155,7 +173,11 @@ class AvaliadorGemini:
         except openai.APIError as erro:
             log.warning("LLM indisponível (%s); usando fallback.", type(erro).__name__)
             return feedback_padrao(contexto, historico, status)
-        return resposta.text.strip()
+        except Exception as erro:  # saída malformada ou erro inesperado: cai no feedback padrão
+            log.warning("Feedback do LLM inutilizável (%s); usando fallback.", type(erro).__name__)
+            return feedback_padrao(contexto, historico, status)
+        texto = resposta.text.strip() if isinstance(getattr(resposta, "text", None), str) else ""
+        return texto or feedback_padrao(contexto, historico, status)
 
 
 def negociacao_de_ambiente() -> tuple[NegociadorGemini | NegociadorPadrao, AvaliadorGemini | AvaliadorPadrao]:

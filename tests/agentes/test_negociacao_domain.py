@@ -3,21 +3,21 @@
 from __future__ import annotations
 
 from src.agentes.domain.negociacao import (
-    MAX_TURNOS,
     MAX_CHARS_CARGO,
     MAX_CHARS_FALA,
     MAX_CHARS_RESPOSTA,
-    cortar_fala_da_usuaria,
-    formatar_historico,
-    higienizar_fala,
-    higienizar_uf,
+    MAX_TURNOS,
     ContextoNegociacao,
     MensagemNegociacao,
     ReferenciaSalarial,
     TurnoNegociador,
     aplicar_trava_de_turnos,
+    cortar_fala_da_usuaria,
     eh_comando_encerrar,
     feedback_padrao,
+    formatar_historico,
+    higienizar_fala,
+    higienizar_uf,
     referencia_de_dados_salariais,
 )
 
