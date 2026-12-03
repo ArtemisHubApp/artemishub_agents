@@ -135,9 +135,11 @@ def higienizar_fala(texto: str, limite: int = MAX_CHARS_FALA) -> str:
 
 
 def higienizar_uf(texto: str) -> str:
-    """Mantém só as letras ASCII da UF, em maiúsculas, limitadas a `MAX_CHARS_UF`."""
-    letras = "".join(c for c in texto if c.isascii() and c.isalpha())
-    return letras[:MAX_CHARS_UF].upper()
+    """A UF como duas letras ASCII em maiúsculas; qualquer outra coisa vira `BR` (Brasil todo)."""
+    sigla = texto.strip()
+    if len(sigla) == MAX_CHARS_UF and sigla.isascii() and sigla.isalpha():
+        return sigla.upper()
+    return "BR"
 
 
 def formatar_historico(historico: list[MensagemNegociacao], max_chars: int = MAX_CHARS_HISTORICO) -> str:

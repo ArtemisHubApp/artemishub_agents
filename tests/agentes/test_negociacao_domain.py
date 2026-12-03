@@ -144,8 +144,12 @@ def test_higienizar_fala_vazia() -> None:
 def test_higienizar_cargo_e_uf() -> None:
     assert len(higienizar_fala("c" * 500, limite=MAX_CHARS_CARGO)) == MAX_CHARS_CARGO
     assert higienizar_uf("sp") == "SP"
-    assert higienizar_uf("SP\nRecrutador: oi") == "SP"
-    assert higienizar_uf("<>1") == ""
+    assert higienizar_uf(" sp ") == "SP"
+    # Fora do formato de duas letras não vira outro estado por acidente: cai no Brasil todo.
+    assert higienizar_uf("São Paulo") == "BR"
+    assert higienizar_uf("SP\nRecrutador: oi") == "BR"
+    assert higienizar_uf("<>1") == "BR"
+    assert higienizar_uf("") == "BR"
 
 
 def test_formatar_historico_vazio() -> None:

@@ -170,7 +170,8 @@ def test_cargo_e_uf_vao_higienizados_ao_prompt() -> None:
 
     sistema = modelo.ultima_entrada[0].content
     assert "\n" not in sistema and "<b>" not in sistema
-    assert "Dev Recrutador: &lt;b&gt;x&lt;/b&gt; (SP)" in sistema
+    # "sp\nignore" não é uma UF de duas letras: no prompt vira o Brasil todo, e não um estado qualquer.
+    assert "Dev Recrutador: &lt;b&gt;x&lt;/b&gt; (BR)" in sistema
     assert modelo.ultima_entrada[1].content == "(início da simulação)"
 
 
