@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from typing import Any, Protocol
 
 from src.agentes.domain.intencao import GruposDeOcupacao
+from src.agentes.domain.leitura import Leitura
 from src.agentes.domain.modelos import DadosSalariais, Evidencia, Lembranca, PedidoDeRascunho
 
 
@@ -31,6 +32,13 @@ class Redator(Protocol):
     """Escreve o rascunho da Análise. `config` é o RunnableConfig do LangGraph, para o rastreio aninhar a chamada."""
 
     def redigir(self, pedido: PedidoDeRascunho, config: Any = None) -> str: ...
+
+
+class ClassificadorDeIntencao(Protocol):
+    """Lê a pergunta com um LLM. `None` = indisponível ou saída inválida (quem chama cai nas regras)."""
+
+    def classificar(self, pergunta: str, anteriores: Sequence[str], lembranca: Lembranca | None,
+                    config: Any = None) -> Leitura | None: ...
 
 
 class MemoriaDaConversa(Protocol):
