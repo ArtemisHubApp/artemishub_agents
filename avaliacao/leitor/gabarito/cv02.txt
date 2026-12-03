@@ -1,0 +1,23 @@
+Beatriz Nogueira Sampaio
+beatriz.sampaio@exemplo.com.br | +55 62 98765-4410
+Goiânia - GO
+Resumo
+Bióloga em transição para ciência de dados, com cinco anos de experiência em ecologia de campo e análise estatística de biodiversidade.
+Experiência
+Analista de Dados Júnior, Instituto Cerrado Vivo (2024 a atual): painéis em Power BI e modelos de distribuição de espécies em R
+Bióloga de campo, Consultoria Ambiental Ipê (2019 a 2024): inventários de fauna e relatórios de licenciamento
+Formação
+MBA em Ciência de Dados, USP/ESALQ, 2023 a 2025
+Bacharelado em Ciências Biológicas, UFG, 2014 a 2018
+Competências
+R e tidyverse
+Python e pandas
+SQL
+Power BI
+QGIS
+Estatística
+Idiomas
+Inglês avançado
+Francês básico
+Certificações
+AWS Cloud Practitioner (2025)

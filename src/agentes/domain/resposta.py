@@ -56,3 +56,17 @@ def formatar_abstencao(evidencias: list[Evidencia], dados: DadosSalariais | None
     if encontrado:
         secoes.append("**O que encontrei para você conferir**\n" + "\n".join(encontrado))
     return "\n\n".join(secoes)
+
+
+_SECOES_FINAIS = ("\n\n**Limites dos dados**", "\n\n**Fontes**")
+
+
+def cortar_resposta(texto: str, limite: int) -> str:
+    """Encurta o corpo para caber no limite, sem perder os limites dos dados nem as fontes."""
+    if len(texto) <= limite:
+        return texto
+    # rfind: as seções que o Orquestrador anexou são as últimas, mesmo que o rascunho imite o título.
+    inicios = [posicao for marca in _SECOES_FINAIS if (posicao := texto.rfind(marca)) >= 0]
+    final = texto[min(inicios):] if inicios else ""
+    sobra = limite - len(final) - 1
+    return texto[:sobra] + "…" + final if sobra > 0 else texto[:limite]

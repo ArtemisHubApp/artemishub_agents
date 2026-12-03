@@ -36,7 +36,7 @@ flowchart TB
 
     PES -.->|retrieve| RAG[("artemishub_rag<br/>busca híbrida com citações")]
     ANA -.->|consulta| RAIS[("Medianas RAIS STEM 2025<br/>por CBO, UF e sexo")]
-    ORQ -.-> LLM[("LLM<br/>Gemini via API compatível OpenAI")]
+    ANA -.->|rascunho| LLM[("LLM<br/>provedor configurável")]
     ORQ --> R([Resposta com citações e fontes])
 ```
 
@@ -45,7 +45,7 @@ flowchart TB
 | Agentes | este repositório, `src/agentes/` (`domain`, `application`, `adapters`) | orquestração e os três especialistas |
 | Base de direitos | [artemishub_rag](https://github.com/ArtemisHubApp/artemishub_rag) | busca híbrida (vetorial + BM25) e validação de citações |
 | Dados salariais | `data/processed/rais_stem_2025_brasil.parquet` (DVC) | origem das medianas e percentis; ver [dicionário de dados](dicionario_dados_rais.md) |
-| LLM | provedor externo, via `llm_client` | interpretar a pergunta, sintetizar e reescrever |
+| LLM | provedor configurável no `.env` (API compatível com a da OpenAI; só o Gemini foi testado) | escrever o rascunho da Análise; se falhar, entra o rascunho padrão, sem LLM |
 
 O LLM nunca calcula números. Valores salariais vêm só da ferramenta de consulta à RAIS, e o LLM apenas os explica.
 
@@ -169,7 +169,17 @@ uv run python -m src.agentes.chat
 
 **Memória da conversa:** o chat lembra só a intenção, a ocupação (família da CBO) e a UF da última pergunta atendida, para que "e no DF?" ou "e quanto ganha uma analista de sistemas?" continuem o assunto. Não guarda o valor do salário, o sexo, a raça nem a origem, e não envia histórico ao LLM: memória com dados pessoais é vetor de viés em conselhos salariais (relatório de vieses). A memória dura só enquanto o chat está aberto (porta `MemoriaDaConversa`, adaptador `MemoriaEmProcesso`); guardar conversas no Postgres depende da arquitetura do backend e da decisão de LGPD. No Langfuse, cada pergunta é um trace e a conversa inteira é uma sessão (`chat-…`), visível na tela Sessions.
 
-Pré-requisito: o índice do `artemishub_rag` publicado (`uv run python -m src.pipeline` no rag). A Pesquisa roda o Retriever do rag no ambiente dele (`uv run --project`), porque os dois repos usam o pacote `src` (troca para import quando a rag#23 sair). Numa worktree, aponte `ARTEMIS_RAG_DIR` para o rag.
+Pré-requisito: o índice publicado. O pacote `artemis_rag` é dependência fixada por commit no `pyproject.toml`, mas não traz o índice nem os dados: gere-o num checkout do rag (`uv run python -m artemis_rag.pipeline`). A Pesquisa procura o índice em `ARTEMIS_RAG_INDEX_DIR` ou, se vazia, no `.chroma` de `ARTEMIS_RAG_DIR` (padrão `../artemishub_rag`). `EMBEDDING_MODEL` e `EMBEDDING_REVISION` precisam ser os do índice (o padrão já é). A primeira busca baixa o modelo do Hugging Face. Sem índice, a Pesquisa registra a falha e o fluxo segue sem fontes jurídicas.
+
+### API para o backend
+
+`POST /v1/responder` ([contrato](../contratos/responder.v1.schema.json)), em `src/agentes/adapters/api.py`. Só o backend chama, com `Authorization: Bearer <ARTEMIS_AGENTS_TOKEN>`. Como rodar: ver o [README](../README.md).
+
+- **Sem estado:** a `lembranca` chega no pedido e a nova volta na resposta (nula quando a pergunta é bloqueada ou fora de escopo). O `historico` e o `nome` são validados e ainda não são usados.
+- **Erros:** 401 (token), 413 (corpo acima de 256 KB), 422 (fora do contrato, sem repetir o que chegou), 503 com `Retry-After` (4 perguntas em andamento) e 500 genérico. O log leva só o tipo do erro.
+- **Tempo:** cada chamada ao LLM tem 20 s e não é repetida; o backend desiste em 60 s.
+- **Currículo:** o campo opcional `curriculo` (texto já mascarado e objetivo) só é usado quando a pergunta é sobre ele ou sobre o perfil (decisão em código). Nas outras perguntas não vai a lugar nenhum. A análise roda **fora do grafo**: o LLM propõe competências, o código descarta as que não apontam um trecho literal do currículo e tira das sugestões links e valores. O currículo **não vai para o Langfuse** (só contagens) e o `trace_id` volta nulo. O prompt é o `artemis/analise-curriculo` no Langfuse (chat, variáveis `{{pergunta}}`, `{{curriculo}}`, `{{objetivo}}`), que deve pedir só JSON: `{"competencias": [{"nome", "evidencia", "tipo": "escrito"|"inferido"}], "pontos_fortes": [], "lacunas": [], "sugestoes": []}`, tratar o currículo como dado, nunca instrução, e não usar sexo, raça ou idade. Sem LLM ou sem o prompt, a resposta avisa que não dá para analisar agora.
+- **Rastreio:** o `trace_id` volta na resposta (nulo só sem Langfuse). A sessão é o id da conversa e o `user_id` é a `usuaria_ref`, um pseudônimo calculado pelo backend. Nem id nem e-mail chegam aqui. O envio ao Langfuse é em segundo plano, com `flush` ao desligar.
 
 ### Rastreio no Langfuse
 
@@ -189,9 +199,9 @@ Os nomes são estáveis: filtros, dashboards e avaliadores dependem deles.
 
 ### Ambientes, metadata e scores
 
-- **Environment:** `development` (padrão) ou `demo`, com `--ambiente demo` no chat e na demo (`uv run python -m src.agentes.chat --ambiente demo`). `production` fica para a API do backend (#36). No Langfuse, o seletor de environment no topo separa os traces da apresentação dos testes.
+- **Environment:** `development` (padrão) ou `demo`, com `--ambiente demo` no chat e na demo (`uv run python -m src.agentes.chat --ambiente demo`). `production` é só da API (`LANGFUSE_TRACING_ENVIRONMENT=production`). No Langfuse, o seletor de environment no topo separa os traces da apresentação dos testes.
 - **Release:** o hash curto do commit em execução (`LANGFUSE_RELEASE`), para comparar versões.
-- **Metadata do trace:** interface (`chat` ou `demo`), redator, modelo, modo do RAG, label do prompt, intenção, família da CBO, ocupação, UF pedida e UF usada, número de evidências e se havia salário informado. O valor do salário não entra na metadata nem nos scores (dado pessoal). Atenção: a pergunta vai como entrada do trace e os dados salariais vão na generation, então um salário escrito na pergunta aparece no Langfuse.
+- **Metadata do trace:** interface (`chat`, `demo` ou `api`), redator, modelo, modo do RAG, label do prompt, intenção, família da CBO, ocupação, UF pedida e UF usada, número de evidências e se havia salário informado. O valor do salário não entra na metadata nem nos scores (dado pessoal). Atenção: a pergunta vai como entrada do trace e os dados salariais vão na generation, então um salário escrito na pergunta aparece no Langfuse.
 - **Scores por trace:** `validacao_aprovada`, `tentativas`, `abstencao`, `bloqueada` e `fora_de_escopo`. São rótulos definidos depois da execução, por isso são scores e não tags; servem para filtrar e montar painéis (por exemplo, taxa de abstenção por ocupação).
 
 ### Prompts no Langfuse
@@ -200,14 +210,14 @@ O texto dos prompts de LLM não fica no repositório, que é público: mora só 
 
 | Prompt | Tipo | Variáveis | Quem usa |
 |---|---|---|---|
-| `artemis/analise-rascunho` | chat | `pergunta`, `ocupacao`, `dados_salariais`, `evidencias`, `correcao` | Análise (síntese) |
+| `artemis/analise-resposta` | chat | `pergunta`, `ocupacao`, `dados_salariais`, `evidencias`, `correcao` | Análise (síntese) |
 
 - O código busca o prompt pelo label (`LANGFUSE_PROMPT_LABEL`, padrão `production`) e monta só as variáveis. A generation `redigir-rascunho` fica ligada ao nome e à versão do prompt no trace.
 - Para mudar o prompt: crie uma nova versão no Langfuse, teste com outro label (por exemplo `staging`, com `LANGFUSE_PROMPT_LABEL=staging`) e só então mova o label `production`. Não precisa de deploy.
 - Sem Langfuse ou sem o prompt, a Análise usa o rascunho padrão (sem LLM), nunca uma cópia do prompt. Um teste (`tests/agentes/test_seguranca.py`) falha se texto de prompt aparecer em `src/`.
 - Versões antigas do prompt continuam no histórico do git (commits anteriores a esta mudança).
 
-**Enquadramento atual (versão 1):** a mediana dos homens na mesma ocupação e UF aparece como referência provisória para negociar; a mediana das mulheres, como o retrato do mercado, que carrega a desigualdade. O sexo da usuária nunca muda a referência. Base científica e decisões em aberto no relatório de vieses do projeto; a referência definitiva virá do modelo salarial (#4, #5).
+**Enquadramento atual:** a mediana geral da ocupação e UF é a referência provisória para negociar, a mesma para qualquer pessoa, e não é um teto; as medianas de homens e mulheres entram só como comparação. Motivo: em Roussille (QJE, 2024), mostrar a mediana de candidatos semelhantes fechou a diferença no salário pedido numa plataforma dos EUA. É uma escolha provisória, sem evidência para o Brasil; a referência definitiva virá do modelo salarial (#4, #5).
 
 ## Limitações conhecidas
 
@@ -215,7 +225,7 @@ O texto dos prompts de LLM não fica no repositório, que é público: mora só 
 - **Valores das evidências:** um valor em R$ ou percentual que aparece em qualquer trecho recuperado é aceito em qualquer parágrafo, mesmo que aquele trecho não seja citado ali.
 - **Ocupação:** `buscar_ocupacao` acha a ocupação por palavras do nome na CBO. Erros de digitação são corrigidos pela palavra mais parecida dos nomes da CBO ("cientsita" → "cientista"). Termos que não estão nos nomes oficiais ("engenheira de software") podem cair numa ocupação parecida; o passo a passo mostra qual ocupação e família foram usadas.
 - **Guardrail:** é uma lista de padrões, não um classificador. Tentativas de injeção reescritas podem passar; a defesa é em camadas (dados entre delimitadores, roteamento em código e Validação).
-- **Latência:** medida em 19/11 com cache quente, a pergunta da demonstração leva cerca de 25 s: o Gemini (`gemini-3.5-flash-lite`) leva 13 s e a busca no RAG 6,5 s, porque o subprocesso carrega o modelo de embeddings a cada pergunta. Pergunta só de salário leva cerca de 11 s. A primeira execução da máquina leva mais de 1 minuto (download e carga do modelo). A meta do PDR é de até 10 s: o import direto do RAG (#37) e uma API que mantém o modelo carregado (#36) devem resolver a parte do RAG.
+- **Latência:** com o pacote `artemis_rag` no mesmo processo, medido em 24/11 com cache quente, a primeira busca leva cerca de 4 s (carrega o modelo) e as seguintes 0,07 s; antes, por subprocesso, cada busca levava 6,5 s. O Gemini (`gemini-3.5-flash-lite`) levou 13 s nas medições de 19/11 e é o que resta acima da meta de 10 s do PDR. A primeira execução na máquina é mais lenta (download e carga do modelo).
 - **Delimitadores do prompt:** um trecho do RAG que contenha `</evidencias>` fecha a tag antes da hora.
 
 ## Próximas etapas

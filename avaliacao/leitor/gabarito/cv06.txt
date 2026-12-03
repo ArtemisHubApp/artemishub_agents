@@ -1,0 +1,14 @@
+Renata Okamoto Prado
+renata.prado@exemplo.com.br | (41) 99123-5560 | CPF 123.456.789-09
+Curitiba - PR
+Resumo
+Estatística, analista de risco de crédito pleno, com experiência em modelos de escoragem e validação de modelos para o Banco Central.
+Formação
+Especialização em Finanças Quantitativas UFPR 2022 a 2023
+Bacharelado em Estatística UFPR 2016 a 2020
+Experiência
+Analista de Risco de Crédito Pleno, Cooperativa Sul Crédito (2021 a atual): modelos de escoragem com regressão logística e XGBoost
+Estagiária de Estatística, IBGE (2019 a 2020): crítica de dados da PNAD Contínua
+Competências
+SAS, R, Python, SQL
+Basileia II, IFRS 9, validação de modelos

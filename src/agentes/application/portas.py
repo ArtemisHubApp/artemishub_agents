@@ -6,11 +6,12 @@ from collections.abc import Iterator
 from contextlib import AbstractContextManager, contextmanager
 from typing import Any, Protocol
 
+from src.agentes.domain.intencao import GruposDeOcupacao
 from src.agentes.domain.modelos import DadosSalariais, Evidencia, Lembranca, PedidoDeRascunho
 
 
 class FonteIndisponivel(RuntimeError):
-    """O RAG não respondeu (sem índice, subprocesso falhou ou saída inválida)."""
+    """O RAG não respondeu (sem índice publicado, modelo diferente do índice ou falha ao carregar)."""
 
 
 class BuscadorDeDireitos(Protocol):
@@ -19,6 +20,9 @@ class BuscadorDeDireitos(Protocol):
 
 class ConsultaSalarial(Protocol):
     def buscar_ocupacao(self, termo: str) -> list[dict[str, str]]: ...
+
+    def buscar_ocupacao_por_grupos(self, grupos: GruposDeOcupacao) -> list[dict[str, str]]:
+        """Como `buscar_ocupacao`, mas as variantes de uma mesma palavra contam uma vez só."""
 
     def consultar(self, cbo_familia: str, uf: str, salario: float | None) -> DadosSalariais: ...
 

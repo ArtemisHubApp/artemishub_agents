@@ -8,6 +8,9 @@ from difflib import get_close_matches
 
 from src.agentes.domain.modelos import Intencao
 
+GrupoDeOcupacao = tuple[str, ...]
+GruposDeOcupacao = tuple[GrupoDeOcupacao, ...]
+
 UFS = {
     "AC": "acre", "AL": "alagoas", "AP": "amapa", "AM": "amazonas", "BA": "bahia", "CE": "ceara",
     "DF": "distrito federal", "ES": "espirito santo", "GO": "goias", "MA": "maranhao", "MT": "mato grosso",
@@ -28,6 +31,15 @@ _DIREITOS = re.compile(
     r"|equipara|clt|14\.?611|denunci|licen[cç]a|maternidade|paternidade|gestante|gr[aá]vida|ass[eé]dio|f[eé]rias"
     r"|jornada|hora\s+extra|demiss|demitid|rescis|fgts)"
 )
+# Ganhar ou pagar diferente pela mesma função é tema de direitos (Lei 14.611/2023), mesmo usando "ganhar".
+# "pelo menos" e "mais ou menos" não comparam nada.
+_PAGAMENTO = re.compile(r"\b(ganh|receb|pag|remunera|sal[aá]rio)")
+_MENOS = r"(?<!pelo )(?<!ou )\b(menos|menor(es)?)\b"
+_COMPARADO = re.compile(r"\bmesm[ao]s?\s+(fun[cç][aã]o|cargo|trabalho|atividade|servi[cç]o)|\bcolegas?\b")
+_MAIS_OU_MENOS = re.compile(rf"{_MENOS}|\bmais\b(?!\s+ou\s+menos)")
+_PERMISSAO = re.compile(r"\b(posso|pode|podem|poderia|legal|permitido|crime)\b")
+# Nessas perguntas, só um pedido explícito de valor traz também os números da RAIS.
+_PEDIDO_DE_VALOR = re.compile(r"quanto\s+(se\s+)?(ganha|recebe|paga)|mediana|faixa\s+salarial|r\$")
 # Valor em reais: com R$, ou número perto de ganho/salário (evita "Lei 14.611" e anos). Aceita "7 mil".
 _NUMERO = r"(\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d{1,2}))?(\s*mil\b)?"
 _VALOR_RS = re.compile(rf"r\$\s*{_NUMERO}")
@@ -58,9 +70,30 @@ def _sem_acento(texto: str) -> str:
     return unicodedata.normalize("NFKD", texto).encode("ascii", "ignore").decode().lower()
 
 
+def compara_pagamento(pergunta: str) -> bool:
+    """Alguém ganha menos (ou outro ganha mais) pela mesma função, ou se isso é permitido."""
+    texto = pergunta.lower()
+    if not _PAGAMENTO.search(texto):
+        return False
+    if _COMPARADO.search(texto) and _MAIS_OU_MENOS.search(texto):
+        return True
+    return bool(_PERMISSAO.search(texto) and re.search(_MENOS, texto))
+
+
 def interpretar(pergunta: str) -> Intencao:
     texto = pergunta.lower()
+    if compara_pagamento(texto):
+        return Intencao(salario=bool(_PEDIDO_DE_VALOR.search(texto)), direitos=True)
     return Intencao(salario=bool(_SALARIO.search(texto)), direitos=bool(_DIREITOS.search(texto)))
+
+
+# Palavras da própria comparação, que não são nome de ocupação.
+_PALAVRAS_DA_COMPARACAO = {
+    "posso", "pode", "podem", "poderia", "legal", "permitido", "crime", "menos", "mais", "menor", "menores",
+    "maior", "colega", "colegas", "mesma", "mesmo", "mesmas", "mesmos", "funcao", "cargo", "trabalho",
+    "atividade", "servico", "empresa", "empresas", "quem", "se", "pagar", "receber", "fazendo", "faz", "fazer",
+    "faco", "ele", "ela", "outro", "outra",
+}
 
 
 def extrair_uf(pergunta: str) -> str | None:
@@ -100,6 +133,42 @@ def termo_de_ocupacao(pergunta: str) -> str:
               if p not in _PALAVRAS_DA_PERGUNTA and p not in siglas and not _parece_palavra_de_conversa(p)
               for forma in _formas(p)]
     return " ".join(termos)
+
+
+def grupos_de_ocupacao(pergunta: str) -> GruposDeOcupacao:
+    """Extrai conceitos e preserva juntas as formas original e CBO de cada palavra.
+
+    `termo_de_ocupacao` permanece como formato de string legado; o grafo usa estes grupos para que formas
+    variantes contribuam uma única vez no ranqueamento.
+    """
+    texto = _sem_acento(pergunta)
+    for nome in sorted(UFS.values(), key=len, reverse=True):
+        texto = re.sub(rf"\b{nome}\b", " ", texto)
+    palavras = re.findall(r"[a-z]+", texto)
+    siglas = {s.lower() for s in UFS}
+    grupos: list[GrupoDeOcupacao] = []
+    vistos: set[frozenset[str]] = set()
+    for palavra in palavras:
+        if (palavra in _PALAVRAS_DA_PERGUNTA or palavra in siglas
+                or _parece_palavra_de_conversa(palavra)):
+            continue
+        variantes = tuple(dict.fromkeys((palavra, *_formas(palavra))))
+        chave = frozenset(variantes)
+        if chave not in vistos:
+            grupos.append(variantes)
+            vistos.add(chave)
+    return tuple(grupos)
+
+
+def conceitos_da_comparacao(pergunta: str) -> GruposDeOcupacao:
+    """Os grupos de ocupação de uma pergunta de comparação, sem as palavras da própria comparação."""
+    return tuple(grupo for grupo in grupos_de_ocupacao(pergunta) if grupo[0] not in _PALAVRAS_DA_COMPARACAO)
+
+
+def nome_cobre(nome_da_ocupacao: str, conceitos: GruposDeOcupacao) -> bool:
+    """Todas as palavras que sobraram estão no nome: só então é a ocupação citada, e não palavra solta."""
+    palavras = set(re.findall(r"[a-z]+", _sem_acento(nome_da_ocupacao)))
+    return bool(conceitos) and all(palavras.intersection(grupo) for grupo in conceitos)
 
 
 def _parece_palavra_de_conversa(palavra: str) -> bool:
