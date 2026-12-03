@@ -555,8 +555,8 @@
     "nota_interpretacao": "Parcela não explicada (compatível com discriminação, mas não só; inclui variáveis omitidas como experiência real, fluência em idiomas e negociação)."
   },
   "proposta_meta_r2": {
-    "r2_baseline_linear": 0.4327,
-    "r2_gradient_boosting": 0.5755,
+    "r2_baseline_linear": 0.4738,
+    "r2_gradient_boosting": 0.5745,
     "faixa_meta_recomendada": "[0.55, 0.65]",
     "justificativa": "Microdados salariais individuais possuem teto econométrico intrínseco (unobserved heterogeneity: soft skills, negociação, nicho técnico). R² acima de 0.70 na RAIS individual indica vazamento de dados (data leakage) ou overfitting."
   }

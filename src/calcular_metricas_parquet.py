@@ -132,22 +132,16 @@ def calcular_meta_r2(df: pd.DataFrame, n_amostra: int = 80000) -> dict[str, Any]
         ).fillna(40)
 
         cat_feats = ["sexo", "nivel", "stem_area", "raca_cor", "uf", "escolaridade"]
-        for col in cat_feats:
-            sample_all[col] = sample_all[col].astype("category").cat.codes
-
-        features = [
-            "sexo",
-            "nivel",
-            "stem_area",
-            "raca_cor",
-            "uf",
-            "escolaridade",
-            "tempo_emprego_meses",
-            "idade",
-            "horas_contratuais",
-        ]
+        num_feats = ["tempo_emprego_meses", "idade", "horas_contratuais"]
+        x_all = pd.concat(
+            [
+                pd.get_dummies(sample_all[cat_feats], drop_first=True, dtype=float),
+                sample_all[num_feats].astype(float),
+            ],
+            axis=1,
+        )
         x_train, x_test, y_train, y_test = train_test_split(
-            sample_all[features], sample_all["log_rem"], test_size=0.25, random_state=42
+            x_all, sample_all["log_rem"], test_size=0.25, random_state=42
         )
 
         ols_all = sm.OLS(y_train, sm.add_constant(x_train, has_constant="add")).fit()
