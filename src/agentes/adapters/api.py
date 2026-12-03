@@ -38,6 +38,7 @@ from src.agentes.application.portas import FonteIndisponivel, RastreadorNulo
 from src.agentes.demo import carregar_ambiente
 from src.agentes.domain.leitura import modo_de_ambiente
 from src.agentes.domain.modelos import Lembranca
+from src.agentes.domain.oferta import MSG_RECUSA_DA_OFERTA, resolver_resposta_a_oferta
 from src.agentes.domain.resposta import cortar_resposta
 
 MAX_CORPO = 256 * 1024
@@ -114,12 +115,21 @@ def _resposta_do_curriculo(pedido: Pedido, curriculo: _Curriculo, analista: Anal
 def responder_com_grafo(grafo: Any, rastreador: LangfuseRastreador | RastreadorNulo, contexto: dict[str, str],
                         analista: AnalistaDeCurriculo | None = None) -> Responder:
     def responder(pedido: Pedido) -> tuple[Estado, str | None] | dict[str, Any]:
+        pergunta = pedido.pergunta
+        # "sim"/"não" depois de uma oferta da Artemis: só a última resposta do histórico, sem estado novo
+        ultima = pedido.historico[-1].resposta if pedido.historico else None
+        decisao = resolver_resposta_a_oferta(pergunta, ultima)
+        if decisao and decisao[0] == "recusa":
+            return {"resposta": MSG_RECUSA_DA_OFERTA, "aprovada": True, "bloqueada": False, "fora_de_escopo": False,
+                    "lembranca": None, "trace_id": None, "passos": []}
+        if decisao:
+            pergunta = decisao[1]
         lembranca = None
         if pedido.lembranca:
             campos = pedido.lembranca.model_dump()
             lembranca = Lembranca(**{**campos, "uf": campos["uf"] or "BR"})
         anteriores = [troca.pergunta for troca in pedido.historico]  # só as dela; o grafo guarda as últimas
-        estado, trace_id = rastrear_para_api(rastreador, grafo, pedido.pergunta, contexto, sessao=pedido.sessao,
+        estado, trace_id = rastrear_para_api(rastreador, grafo, pergunta, contexto, sessao=pedido.sessao,
                                              lembranca=lembranca, usuaria_ref=pedido.usuaria_ref,
                                              historico=anteriores, tem_curriculo=pedido.curriculo is not None)
         if pedido.curriculo is not None and not estado.get("bloqueio") and estado.get("destino") == "curriculo":
