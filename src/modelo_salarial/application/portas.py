@@ -20,6 +20,16 @@ class RegistroDeExperimentos(Protocol):
         ...
 
 
+class RegressorQuantilico(Protocol):
+    def ajustar(self, x: pd.DataFrame, y: pd.Series) -> RegressorQuantilico:
+        """Treina um modelo para cada quantil e devolve o próprio regressor."""
+        ...
+
+    def prever(self, x: pd.DataFrame) -> pd.DataFrame:
+        """Uma coluna por quantil (o nome é o quantil), em ordem crescente, sem cruzar, no índice de `x`."""
+        ...
+
+
 class ComparadorDeModelos(Protocol):
     def comparar(
         self, x_treino: pd.DataFrame, x_teste: pd.DataFrame, y_treino: pd.Series, y_teste: pd.Series

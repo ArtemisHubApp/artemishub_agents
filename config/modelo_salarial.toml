@@ -13,3 +13,17 @@ semente = 42
 [mlflow]
 experimento = "modelo-faixa-salarial"
 uri_padrao = "sqlite:///mlflow.db"
+
+[modelo]
+# HistGradientBoosting do scikit-learn com perda quantílica, um modelo por quantil, no log do salário por hora
+quantis = [0.10, 0.25, 0.50, 0.75, 0.90]
+max_iteracoes = 1000
+taxa_aprendizado = 0.1
+max_folhas = 63
+min_amostras_folha = 200
+paradas_sem_melhora = 20   # parada antecipada: 10% do treino separados internamente para validação
+fracao_validacao = 0.1
+
+[conformal]
+# Calibração conformal (CQR) por sexo × raça; grupos pequenos usam a margem do sexo e, depois, a geral
+min_grupo = 500

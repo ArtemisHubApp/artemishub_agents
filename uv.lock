@@ -302,6 +302,7 @@ dependencies = [
     { name = "py7zr" },
     { name = "pyarrow" },
     { name = "python-dotenv" },
+    { name = "scikit-learn" },
     { name = "uvicorn" },
     { name = "xlrd" },
 ]
@@ -344,6 +345,7 @@ requires-dist = [
     { name = "py7zr", specifier = ">=1.1.4" },
     { name = "pyarrow", specifier = ">=26.0.1" },
     { name = "python-dotenv", specifier = ">=1.2.4" },
+    { name = "scikit-learn", specifier = ">=1.9.1" },
     { name = "uvicorn", specifier = ">=0.30" },
     { name = "xlrd", specifier = ">=2.0.2" },
 ]

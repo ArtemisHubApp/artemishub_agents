@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from src.modelo_salarial.adapters.arquivos import ler_anos_estudo, ler_configuracao, md5_do_dvc
+from src.modelo_salarial.adapters.arquivos import ler_anos_estudo, ler_configuracao, ler_configuracao_modelo, md5_do_dvc
 from src.modelo_salarial.application.experimento_baseline import (
     BASELINE_HORA,
     BASELINE_MENSAL,
@@ -60,3 +60,10 @@ def test_le_a_configuracao_e_os_anos_de_estudo_do_repo():
     assert experimento == "modelo-faixa-salarial"
     assert uri == "sqlite:///mlflow.db"
     assert ler_anos_estudo() == ANOS_ESTUDO
+
+
+def test_le_a_configuracao_do_modelo_e_do_conformal_do_repo():
+    modelo, min_grupo = ler_configuracao_modelo()
+    assert modelo.quantis == (0.10, 0.25, 0.50, 0.75, 0.90)
+    assert modelo.fracao_validacao == 0.1
+    assert min_grupo == 500

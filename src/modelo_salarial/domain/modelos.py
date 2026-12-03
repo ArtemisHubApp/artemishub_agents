@@ -45,3 +45,22 @@ class Metricas:
             f"{prefixo}mape": self.mape,
             f"{prefixo}r2_log": self.r2_log,
         }
+
+
+@dataclass(frozen=True)
+class ConfiguracaoModelo:
+    """Hiperparâmetros do modelo quantílico, lidos de `config/modelo_salarial.toml` (seção `[modelo]`)."""
+
+    quantis: tuple[float, ...]
+    max_iteracoes: int
+    taxa_aprendizado: float
+    max_folhas: int
+    min_amostras_folha: int
+    paradas_sem_melhora: int
+    fracao_validacao: float
+
+    def __post_init__(self) -> None:
+        if not all(0 < q < 1 for q in self.quantis):
+            raise ValueError(f"Os quantis precisam estar entre 0 e 1: {self.quantis}")
+        if list(self.quantis) != sorted(set(self.quantis)):
+            raise ValueError(f"Os quantis precisam estar em ordem crescente e sem repetição: {self.quantis}")
