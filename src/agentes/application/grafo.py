@@ -191,19 +191,24 @@ def construir_grafo(
             intencao = Intencao(lembranca.salario, lembranca.direitos)
             herdados.append("intenção")
         familia, nome, ocupacao = None, None, None
+        # cargo novo que a CBO não conhece: não herda a ocupação (nem o salário dela) da conversa
+        dito = bool(termo) if leitura.origem == "llm" else cargo_dito(pergunta)
+        cargo_novo_nao_achado = dito and not achadas
         if intencao.salario and achadas:
             familia, nome, ocupacao = achadas[0]["cbo_familia"], achadas[0]["cbo_familia_nome"], achadas[0]["cbo_nome"]
-        elif intencao.salario and lembranca and lembranca.cbo_familia:
+        elif intencao.salario and lembranca and lembranca.cbo_familia and not cargo_novo_nao_achado:
             familia, nome, ocupacao = lembranca.cbo_familia, lembranca.cbo_familia_nome, lembranca.ocupacao
             herdados.append("ocupação")
         if not uf and lembranca and lembranca.uf != "BR" and not intencao.fora_de_escopo:
             uf = lembranca.uf
             herdados.append("UF")
         salario = leitura.salario_informado
-        a_lembrar = salario if salario is not None else lembranca.salario_informado if lembranca else None
+        a_lembrar = (salario if salario is not None
+                     else lembranca.salario_informado if lembranca and not cargo_novo_nao_achado else None)
         # o salário lembrado só vale para a mesma ocupação (ou para a resposta ao que foi perguntado)
         mesma_ocupacao = bool(familia) and lembranca is not None and familia == lembranca.cbo_familia
-        if salario is None and lembranca and (lembranca.pergunta_pendente or mesma_ocupacao):
+        herda_salario = lembranca is not None and not cargo_novo_nao_achado
+        if salario is None and herda_salario and (lembranca.pergunta_pendente or mesma_ocupacao):
             salario = lembranca.salario_informado
         parametros = Parametros(termo, familia, nome, uf or "BR", salario, ocupacao=ocupacao)
         destino = decidir_destino(_com_intencao(leitura, intencao), tem_curriculo=estado.get("tem_curriculo", False),
@@ -212,7 +217,6 @@ def construir_grafo(
                 "destino": destino}
         if destino == "perguntar":
             pendente = "cargo" if uf else "cargo_uf"
-            dito = bool(termo) if leitura.origem == "llm" else cargo_dito(pergunta)
             return {**base, "pergunta_pendente": pendente, "salario_a_lembrar": a_lembrar,
                     "validacao": Validacao(True),  # texto fixo: nada a validar
                     "pergunta_ao_usuario": mensagem_de_pergunta(salario_conhecido=a_lembrar is not None,

@@ -283,3 +283,71 @@ def test_modo_desconhecido_vale_desligada_e_nao_chama_o_classificador(modo):
     assert classificador.chamadas == [] and estado["leitura"].origem == "regras"
     assert consulta.consultas == [("2124", "DF", None)]
     assert not any(p.startswith("classificar") for p in estado["passos"])
+
+
+# cargo novo não encontrado não herda a ocupação da conversa (agents#96)
+
+OUTRA = {"cbo": "214405", "cbo_nome": "Engenheiro civil", "cbo_familia": "2144",
+         "cbo_familia_nome": "Engenheiros civis"}
+ANTERIOR = Lembranca(True, False, "2124", "Analistas de tecnologia da informação",
+                     "Analista de desenvolvimento de sistemas", "SP", None, 3000.0)
+
+
+class ConsultaComEngenheira(ConsultaFake):
+    def buscar_ocupacao_por_grupos(self, grupos):
+        variantes = {v for grupo in grupos for v in grupo}
+        if variantes & {"engenheira", "engenheiro"}:
+            return [OUTRA]
+        return super().buscar_ocupacao_por_grupos(grupos)
+
+    def buscar_ocupacao(self, termo):
+        return [OUTRA] if "engenheir" in termo else super().buscar_ocupacao(termo)
+
+
+def _com_lembranca(pergunta, leitura=None):
+    classificador = ClassificadorFake(leitura) if leitura else None
+    return _rodar(pergunta, classificador, modo="ligada" if leitura else "desligada",
+                  consulta=ConsultaComEngenheira(), lembranca=ANTERIOR)
+
+
+def test_cargo_novo_nao_encontrado_nas_regras_pergunta_de_volta():
+    estado, _, consulta, redator = _com_lembranca("quanto ganha uma astronauta?")
+    assert estado["resposta_final"] == MSG_CARGO_NAO_ENCONTRADO and estado["pergunta_pendente"] == "cargo"
+    assert consulta.consultas == [] and redator.pedidos == []
+
+
+def test_e_no_df_continua_herdando_a_ocupacao_nas_regras():
+    estado, _, consulta, _ = _com_lembranca("e no DF?")
+    assert consulta.consultas[-1][:2] == ("2124", "DF")
+    assert estado["resposta_final"] != MSG_CARGO_NAO_ENCONTRADO
+
+
+def test_cargo_novo_encontrado_usa_a_nova_ocupacao_nas_regras():
+    _, _, consulta, _ = _com_lembranca("e uma engenheira civil?")
+    assert consulta.consultas[-1][0] == "2144"
+
+
+def test_pergunta_sem_cargo_continua_herdando_nas_regras():
+    _, _, consulta, _ = _com_lembranca("quanto eu deveria ganhar?")
+    assert consulta.consultas[-1][0] == "2124"
+
+
+def test_cargo_novo_nao_encontrado_do_llm_pergunta_de_volta():
+    estado, _, consulta, redator = _com_lembranca("e uma astronauta?", _leitura("salario", cargo="astronauta"))
+    assert estado["resposta_final"] == MSG_CARGO_NAO_ENCONTRADO and estado["pergunta_pendente"] == "cargo"
+    assert consulta.consultas == [] and redator.pedidos == []
+
+
+def test_e_no_df_com_llm_continua_herdando():
+    _, _, consulta, _ = _com_lembranca("e no DF?", _leitura("salario", uf="DF"))
+    assert consulta.consultas[-1][:2] == ("2124", "DF")
+
+
+def test_cargo_novo_encontrado_do_llm_usa_a_nova_ocupacao():
+    _, _, consulta, _ = _com_lembranca("e engenheira civil?", _leitura("salario", cargo="engenheira civil"))
+    assert consulta.consultas[-1][0] == "2144"
+
+
+def test_sem_cargo_do_llm_continua_herdando():
+    _, _, consulta, _ = _com_lembranca("quanto eu deveria ganhar?", _leitura("salario"))
+    assert consulta.consultas[-1][0] == "2124"
