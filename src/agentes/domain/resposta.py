@@ -11,6 +11,14 @@ MSG_FORA_DE_ESCOPO = (
     "quais são meus direitos?\""
 )
 
+_PERGUNTA_DE_CARGO = "Para te ajudar com o salário, me conta: qual é o seu cargo e em que estado você trabalha?"
+_PEDIDO_DE_SALARIO = " Se quiser, diga também quanto você ganha hoje."
+
+
+def mensagem_de_pergunta(salario_conhecido: bool) -> str:
+    """Texto fixo (aprovado em 03/12) para quando falta o cargo; só pede o salário se ainda não o conhecemos."""
+    return _PERGUNTA_DE_CARGO if salario_conhecido else _PERGUNTA_DE_CARGO + _PEDIDO_DE_SALARIO
+
 
 def _referencia(evidencia: Evidencia) -> str:
     partes = [evidencia.titulo]

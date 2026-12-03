@@ -41,7 +41,12 @@ from src.agentes.domain.modelos import (
     PedidoDeRascunho,
     Validacao,
 )
-from src.agentes.domain.resposta import MSG_FORA_DE_ESCOPO, formatar_abstencao, formatar_resposta
+from src.agentes.domain.resposta import (
+    MSG_FORA_DE_ESCOPO,
+    formatar_abstencao,
+    formatar_resposta,
+    mensagem_de_pergunta,
+)
 from src.agentes.domain.validacao import normalizar_citacoes, validar
 
 TEMA_IGUALDADE = "igualdade salarial entre mulheres e homens na mesma função"
@@ -64,6 +69,9 @@ class Estado(TypedDict, total=False):
     validacao: Validacao
     tentativas: int
     resposta_final: str
+    pergunta_ao_usuario: str | None  # texto fixo quando falta o cargo; vai direto para a resposta
+    pergunta_pendente: str | None
+    salario_a_lembrar: float | None  # o da pergunta ou o lembrado; só código usa
     passos: Annotated[list[str], operator.add]
 
 
@@ -111,7 +119,20 @@ def construir_grafo(
         if not uf and lembranca and lembranca.uf != "BR" and not intencao.fora_de_escopo:
             uf = lembranca.uf
             herdados.append("UF")
-        parametros = Parametros(termo, familia, nome, uf or "BR", extrair_salario(pergunta), ocupacao=ocupacao)
+        salario = extrair_salario(pergunta)
+        a_lembrar = salario if salario is not None else lembranca.salario_informado if lembranca else None
+        # o salário lembrado só vale para a mesma ocupação (ou para a resposta ao que foi perguntado)
+        mesma_ocupacao = bool(familia) and lembranca is not None and familia == lembranca.cbo_familia
+        if salario is None and lembranca and (lembranca.pergunta_pendente or mesma_ocupacao):
+            salario = lembranca.salario_informado
+        parametros = Parametros(termo, familia, nome, uf or "BR", salario, ocupacao=ocupacao)
+        if intencao.salario and not intencao.direitos and not familia:
+            pendente = "cargo" if uf else "cargo_uf"
+            return {"bloqueio": None, "intencao": intencao, "parametros": parametros, "tentativas": 0,
+                    "pergunta_pendente": pendente, "salario_a_lembrar": a_lembrar,
+                    "validacao": Validacao(True),  # texto fixo: nada a validar
+                    "pergunta_ao_usuario": mensagem_de_pergunta(salario_conhecido=a_lembrar is not None),
+                    "passos": [f"orquestrador: salário sem cargo reconhecido; pergunta {pendente.replace('_', ' e ')}"]}
         temas = [t for t, pedido in (("salário", intencao.salario), ("direitos", intencao.direitos)) if pedido]
         passo = f"orquestrador: intenção {' + '.join(temas) or 'fora de escopo'}"
         if intencao.salario:
@@ -119,7 +140,8 @@ def construir_grafo(
             passo += f"; ocupação {ocupacao or termo} ({familia_texto}), UF {parametros.uf}"
         if herdados:
             passo += f" ({', '.join(herdados)} {'lembradas' if len(herdados) > 1 else 'lembrada'} da conversa)"
-        return {"bloqueio": None, "intencao": intencao, "parametros": parametros, "tentativas": 0, "passos": [passo]}
+        return {"bloqueio": None, "intencao": intencao, "parametros": parametros, "tentativas": 0,
+                "salario_a_lembrar": a_lembrar, "passos": [passo]}
 
     def _ocupacoes_citadas(pergunta: str) -> list[dict[str, str]]:
         """Ocupações cujo nome cobre tudo o que sobra da pergunta; na dúvida, nenhuma."""
@@ -131,7 +153,7 @@ def construir_grafo(
 
     def rotear_entrada(estado: Estado) -> str | list[str]:
         intencao = estado.get("intencao")
-        if estado.get("bloqueio") or intencao is None or intencao.fora_de_escopo:
+        if estado.get("bloqueio") or intencao is None or intencao.fora_de_escopo or estado.get("pergunta_ao_usuario"):
             return "resposta"
         return [no for no, ativo in (("pesquisa", intencao.direitos), ("analise_dados", intencao.salario)) if ativo]
 
@@ -152,10 +174,12 @@ def construir_grafo(
         parametros = estado["parametros"]
         if not parametros.cbo_familia:
             return {"dados_salariais": None, "passos": ["analise_dados: ocupação não encontrada na CBO"]}
-        entrada = {"cbo_familia": parametros.cbo_familia, "uf": parametros.uf, "salario": parametros.salario}
+        # o rastreio é um log: só diz se há salário, nunca o valor
+        entrada = {"cbo_familia": parametros.cbo_familia, "uf": parametros.uf,
+                   "salario_informado": parametros.salario is not None}
         with rastreio.etapa("consultar-rais", "tool", entrada) as etapa:
             dados = consulta.consultar(parametros.cbo_familia, parametros.uf, parametros.salario)
-            etapa.registrar(dados)
+            etapa.registrar({**dados, "salario_informado": dados.get("salario_informado") is not None})
         if not dados.get("suficiente"):
             return {"dados_salariais": dados, "passos": ["analise_dados: sem vínculos suficientes"]}
         mulheres = dados["por_sexo"].get("feminino", {}).get("p50")
@@ -197,6 +221,8 @@ def construir_grafo(
             texto = estado["bloqueio"]
         elif estado["intencao"].fora_de_escopo:
             texto = MSG_FORA_DE_ESCOPO
+        elif estado.get("pergunta_ao_usuario"):
+            texto = estado["pergunta_ao_usuario"]
         elif estado["validacao"].aprovado:
             texto = formatar_resposta(estado["rascunho"], estado.get("evidencias", []), estado.get("dados_salariais"))
         else:
@@ -205,12 +231,13 @@ def construir_grafo(
                 "passos": ["resposta: formatada pelo Orquestrador"]}
 
     def _lembrar(estado: Estado) -> Lembranca | None:
-        """Intenção, ocupação e UF da pergunta atendida; pergunta bloqueada ou fora de escopo não muda nada."""
+        """Intenção, ocupação, UF, salário informado e pendência; pergunta bloqueada ou fora de escopo não muda nada."""
         sessao, intencao, parametros = estado.get("sessao"), estado.get("intencao"), estado.get("parametros")
         if estado.get("bloqueio") or not intencao or intencao.fora_de_escopo:
             return None
         nova = Lembranca(intencao.salario, intencao.direitos, parametros.cbo_familia,
-                         parametros.cbo_familia_nome, parametros.ocupacao, parametros.uf)
+                         parametros.cbo_familia_nome, parametros.ocupacao, parametros.uf,
+                         estado.get("pergunta_pendente"), estado.get("salario_a_lembrar"))
         if memoria and sessao:
             memoria.lembrar(sessao, nova)
         return nova

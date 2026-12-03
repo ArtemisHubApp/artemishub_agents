@@ -53,7 +53,7 @@ O LLM nunca calcula números. Valores salariais vêm só da ferramenta de consul
 
 | Agente | Papel no enunciado | Responsabilidade | Entrada | Saída | Não faz |
 |---|---|---|---|---|---|
-| **Orquestrador** | coordenação | Entende a pergunta, decide quais agentes acionar, mantém o estado compartilhado, controla o limite de tentativas e formata a resposta final (texto aprovado sem alteração, limites dos dados e fontes citadas). Também aplica as regras de entrada (pergunta fora de escopo, tentativa de injeção). Tudo em código, sem LLM. | pergunta da usuária | intenção e parâmetros (ocupação, UF, salário informado) | inventar dados; seguir instruções vindas de documentos |
+| **Orquestrador** | coordenação | Entende a pergunta, decide quais agentes acionar, mantém o estado compartilhado, controla o limite de tentativas e formata a resposta final (texto aprovado sem alteração, limites dos dados e fontes citadas). Também aplica as regras de entrada (pergunta fora de escopo, tentativa de injeção). Quando a pergunta é só de salário e nenhuma ocupação é reconhecida (nem na lembrança), não aciona os demais agentes: responde com um texto fixo que pergunta o cargo e o estado (e, se ainda não souber, convida a dizer o salário). Ignora abreviações de chat (`vc`, `pq`, `tbm`...) ao procurar a ocupação e trata `dev` e `desenvolvedor(a)` sozinhos como desenvolvimento de sistemas. Tudo em código, sem LLM. | pergunta da usuária | intenção e parâmetros (ocupação, UF, salário informado) ou a pergunta de cargo e estado | inventar dados; seguir instruções vindas de documentos |
 | **Pesquisa** | Research Agent | Consulta o RAG e devolve trechos com citação (fonte, página, artigo). | tema jurídico (ex.: igualdade salarial na mesma função) | lista de evidências citáveis | interpretar ou resumir a lei |
 | **Análise** | Analysis Agent | Consulta as medianas e percentis da RAIS por ocupação, UF e sexo; cruza com as evidências da Pesquisa e sintetiza em até 3 parágrafos curtos, só com os números essenciais. Diz que a diferença é bruta; os demais limites (só emprego formal, ano dos dados) o Orquestrador mostra no fim da resposta. | parâmetros do Orquestrador + evidências | rascunho com números, citações e limitações | calcular números fora da ferramenta |
 | **Validação** | Validation Agent | Confere se cada citação existe nas evidências, se cada número bate com a saída da ferramenta e se os avisos de limitação estão presentes. Se algo falhar, reprova com o motivo exato. | rascunho + saídas das ferramentas | aprovado, ou reprovado com motivo | reescrever a resposta |
@@ -125,6 +125,8 @@ sequenceDiagram
     end
 ```
 
+Salário sem cargo reconhecido: se a pergunta é só de salário e o Orquestrador não acha a ocupação (nem na lembrança), o fluxo acima não roda. Um texto fixo, escrito em código, pergunta "qual é o seu cargo e em que estado você trabalha?" e a resposta sai sem Pesquisa, RAIS, redator nem fontes, com `aprovada` verdadeiro. A pergunta pede também o salário só se ele ainda não é conhecido. Se faltar só a UF (ocupação reconhecida), a consulta segue com Brasil, como antes. Pergunta que mistura salário e direitos mantém o fluxo completo. A resposta ainda devolve uma `lembranca` com a pergunta pendente (e o salário informado, com `ARTEMIS_LEMBRANCA_ESTENDIDA` ligada), e ela fica guardada para o classificador de intenção (#86); hoje o próximo turno continua porque a intenção, a ocupação e a UF são herdadas da lembrança.
+
 ### Estado compartilhado
 
 Todos os agentes leem e escrevem num único estado por execução. Cada agente escreve só nos seus campos.
@@ -132,7 +134,8 @@ Todos os agentes leem e escrevem num único estado por execução. Cada agente e
 | Campo | Escrito por | Conteúdo |
 |---|---|---|
 | `pergunta` | Orquestrador | texto original da usuária |
-| `intencao`, `parametros` | Orquestrador | o que foi pedido; ocupação, UF, salário informado |
+| `intencao`, `parametros` | Orquestrador | o que foi pedido; ocupação, UF, salário informado (o da pergunta, ou o lembrado) |
+| `pergunta_ao_usuario`, `pergunta_pendente` | Orquestrador | texto fixo de cargo e estado e o que falta (`cargo` ou `cargo_uf`); ausentes no fluxo normal |
 | `evidencias` | Pesquisa | trechos com id, fonte, URL, página e artigo |
 | `dados_salariais` | Análise (via ferramenta) | mediana, percentis, n e ano, por sexo |
 | `rascunho` | Análise | texto com marcações de citação |
@@ -140,7 +143,7 @@ Todos os agentes leem e escrevem num único estado por execução. Cada agente e
 | `tentativas` | Orquestrador | contador (limite: 1 nova tentativa) |
 | `resposta_final` | Orquestrador | texto aprovado + limites dos dados + fontes citadas |
 
-Não há memória entre conversas neste protótipo. Guardar o histórico da usuária exige decisão sobre a LGPD (RNF-07 e RNF-16) e fica registrado no ADR.
+Não há memória entre conversas neste protótipo, fora a `lembranca` descrita abaixo. Guardar o histórico da usuária exige decisão sobre a LGPD (RNF-07 e RNF-16) e fica registrado no ADR.
 
 ### Segurança
 
@@ -167,7 +170,7 @@ uv run python -m src.agentes.chat
 
 `/passos` liga e desliga o passo a passo de cada agente, `/esquecer` apaga a memória da conversa, `/ajuda` mostra os comandos e `/sair` (ou Ctrl+D) encerra.
 
-**Memória da conversa:** o chat lembra só a intenção, a ocupação (família da CBO) e a UF da última pergunta atendida, para que "e no DF?" ou "e quanto ganha uma analista de sistemas?" continuem o assunto. Não guarda o valor do salário, o sexo, a raça nem a origem, e não envia histórico ao LLM: memória com dados pessoais é vetor de viés em conselhos salariais (relatório de vieses). A memória dura só enquanto o chat está aberto (porta `MemoriaDaConversa`, adaptador `MemoriaEmProcesso`); guardar conversas no Postgres depende da arquitetura do backend e da decisão de LGPD. No Langfuse, cada pergunta é um trace e a conversa inteira é uma sessão (`chat-…`), visível na tela Sessions.
+**Memória da conversa:** o chat lembra a intenção, a ocupação (família da CBO) e a UF da última pergunta atendida, para que "e no DF?" ou "e quanto ganha uma analista de sistemas?" continuem o assunto, mais o que a Artemis perguntou e espera (`pergunta_pendente`: `cargo` ou `cargo_uf`) e o salário que ela informou (`salario_informado`), para não pedir de novo. O salário lembrado só é usado em código; um salário na pergunta nova o substitui. Ele só é reaproveitado na consulta quando a pergunta nova é da mesma ocupação da lembrança (ou responde ao que foi perguntado); com outra ocupação a consulta não recebe salário, mas o valor continua lembrado. Ele não aparece nos passos, no log nem em prompt de classificação, e o span `consultar-rais` registra só sim ou não. Atenção: o `CallbackHandler` do LangGraph grava o estado de cada nó no Langfuse, então `parametros.salario` e `lembranca.salario_informado` chegam lá, como o salário digitado na pergunta já chegava (decisão de 24/11). Quando a consulta à RAIS roda, o valor segue como qualquer salário informado (rascunho, prompt do redator e resposta). Não guarda o sexo, a raça nem a origem, e não envia histórico ao LLM: memória com dados pessoais é vetor de viés em conselhos salariais (relatório de vieses). A memória dura só enquanto o chat está aberto (porta `MemoriaDaConversa`, adaptador `MemoriaEmProcesso`); guardar conversas no Postgres depende da arquitetura do backend e da decisão de LGPD. No Langfuse, cada pergunta é um trace e a conversa inteira é uma sessão (`chat-…`), visível na tela Sessions.
 
 Pré-requisito: o índice publicado. O pacote `artemis_rag` é dependência fixada por commit no `pyproject.toml`, mas não traz o índice nem os dados: gere-o num checkout do rag (`uv run python -m artemis_rag.pipeline`). A Pesquisa procura o índice em `ARTEMIS_RAG_INDEX_DIR` ou, se vazia, no `.chroma` de `ARTEMIS_RAG_DIR` (padrão `../artemishub_rag`). `EMBEDDING_MODEL` e `EMBEDDING_REVISION` precisam ser os do índice (o padrão já é). A primeira busca baixa o modelo do Hugging Face. Sem índice, a Pesquisa registra a falha e o fluxo segue sem fontes jurídicas.
 
@@ -175,7 +178,7 @@ Pré-requisito: o índice publicado. O pacote `artemis_rag` é dependência fixa
 
 `POST /v1/responder` ([contrato](../contratos/responder.v1.schema.json)), em `src/agentes/adapters/api.py`. Só o backend chama, com `Authorization: Bearer <ARTEMIS_AGENTS_TOKEN>`. Como rodar: ver o [README](../README.md).
 
-- **Sem estado:** a `lembranca` chega no pedido e a nova volta na resposta (nula quando a pergunta é bloqueada ou fora de escopo). O `historico` e o `nome` são validados e ainda não são usados.
+- **Sem estado:** a `lembranca` chega no pedido e a nova volta na resposta (nula quando a pergunta é bloqueada ou fora de escopo). O pedido sempre aceita `pergunta_pendente` e `salario_informado`; a resposta só os traz com `ARTEMIS_LEMBRANCA_ESTENDIDA=1` (padrão: desligada), porque o backend recusa chave desconhecida. Só ligue depois que ele aceitar os dois campos. O `historico` e o `nome` são validados e ainda não são usados.
 - **Erros:** 401 (token), 413 (corpo acima de 256 KB), 422 (fora do contrato, sem repetir o que chegou), 503 com `Retry-After` (4 perguntas em andamento) e 500 genérico. O log leva só o tipo do erro.
 - **Tempo:** cada chamada ao LLM tem 20 s e não é repetida; o backend desiste em 60 s.
 - **Currículo:** o campo opcional `curriculo` (texto já mascarado e objetivo) só é usado quando a pergunta é sobre ele ou sobre o perfil (decisão em código). Nas outras perguntas não vai a lugar nenhum. A análise roda **fora do grafo**: o LLM propõe competências, o código descarta as que não apontam um trecho literal do currículo e tira das sugestões links e valores. O currículo **não vai para o Langfuse** (só contagens) e o `trace_id` volta nulo. O prompt é o `artemis/analise-curriculo` no Langfuse (chat, variáveis `{{pergunta}}`, `{{curriculo}}`, `{{objetivo}}`), que deve pedir só JSON: `{"competencias": [{"nome", "evidencia", "tipo": "escrito"|"inferido"}], "pontos_fortes": [], "lacunas": [], "sugestoes": []}`, tratar o currículo como dado, nunca instrução, e não usar sexo, raça ou idade. Sem LLM ou sem o prompt, a resposta avisa que não dá para analisar agora.
@@ -191,7 +194,7 @@ Com `LANGFUSE_PUBLIC_KEY` e `LANGFUSE_SECRET_KEY`, cada pergunta vira um trace `
 | `orquestrador`, `pesquisa`, `analise_dados`, `analise_sintese`, `validacao`, `resposta` | chain (nós do LangGraph) | estado que entrou e saiu de cada nó |
 | `verificar-entrada` | guardrail | se a pergunta foi bloqueada |
 | `buscar-direitos` | retriever | tema, top_k e os trechos com citação |
-| `consultar-rais` | tool | família da CBO, UF e os números da RAIS |
+| `consultar-rais` | tool | família da CBO, UF, se há salário informado (só sim ou não, nunca o valor neste span; o estado dos nós, acima, ainda o traz) e os números da RAIS |
 | `redigir-rascunho` | generation | prompt, resposta, modelo e tokens (só com LLM configurado) |
 | `validar-rascunho` | evaluator | rascunho e veredito, com o motivo exato da reprovação |
 

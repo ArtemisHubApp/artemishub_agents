@@ -61,9 +61,17 @@ _PALAVRAS_DA_PERGUNTA = {
     "geralmente", "normalmente", "hoje", "hj", "dia", "atualmente", "agora", "essa", "esse", "isso", "nessa",
     "nesse", "ganhar", "paga", "pagam", "vale", "pena", "mercado", "brasil", "quando", "comeco", "inicio",
     "iniciante", "junior", "pleno", "senior", "tem", "ter", "tenho", "anos", "ano",
+    # abreviações e escrita de chat
+    "eh", "vc", "vcs", "pq", "tbm", "tb", "qto", "qnt", "ta",
 }
 
 _CONVERSA_LONGAS = sorted(p for p in _PALAVRAS_DA_PERGUNTA if len(p) >= 5)
+
+# Apelidos que a CBO não conhece. "dev" é sempre desenvolvimento de sistemas; "desenvolvedor(a)" sozinho também
+# (na CBO cai em "Desenvolvedor de multimídia"), mas com outra palavra ("desenvolvedor web") a ocupação é a citada.
+_DESENVOLVIMENTO_DE_SISTEMAS: GruposDeOcupacao = (("desenvolvimento",), ("sistemas",))
+_APELIDOS_DE_DEV = {"dev", "devs"}
+_DESENVOLVEDOR = {"desenvolvedor", "desenvolvedora", "desenvolvedores", "desenvolvedoras"}
 
 
 def _sem_acento(texto: str) -> str:
@@ -132,10 +140,17 @@ def termo_de_ocupacao(pergunta: str) -> str:
     termos = [forma for p in palavras
               if p not in _PALAVRAS_DA_PERGUNTA and p not in siglas and not _parece_palavra_de_conversa(p)
               for forma in _formas(p)]
+    if termos and set(termos) <= _DESENVOLVEDOR | _APELIDOS_DE_DEV:
+        return " ".join(forma for grupo in _DESENVOLVIMENTO_DE_SISTEMAS for forma in grupo)
     return " ".join(termos)
 
 
 def grupos_de_ocupacao(pergunta: str) -> GruposDeOcupacao:
+    """Os grupos da pergunta já com os apelidos aplicados ("dev", "desenvolvedora" sozinha)."""
+    return _aplicar_apelidos(_grupos_sem_apelidos(pergunta))
+
+
+def _grupos_sem_apelidos(pergunta: str) -> GruposDeOcupacao:
     """Extrai conceitos e preserva juntas as formas original e CBO de cada palavra.
 
     `termo_de_ocupacao` permanece como formato de string legado; o grafo usa estes grupos para que formas
@@ -160,9 +175,19 @@ def grupos_de_ocupacao(pergunta: str) -> GruposDeOcupacao:
     return tuple(grupos)
 
 
+def _aplicar_apelidos(grupos: GruposDeOcupacao) -> GruposDeOcupacao:
+    """"dev" vira desenvolvimento de sistemas; "desenvolvedor(a)" também, se for a única palavra de ocupação."""
+    palavras = {palavra for grupo in grupos for palavra in grupo}
+    if palavras and palavras <= _DESENVOLVEDOR | _APELIDOS_DE_DEV:
+        return _DESENVOLVIMENTO_DE_SISTEMAS
+    return tuple(g for grupo in grupos for g in (_DESENVOLVIMENTO_DE_SISTEMAS if grupo[0] in _APELIDOS_DE_DEV
+                                                  else (grupo,)))
+
+
 def conceitos_da_comparacao(pergunta: str) -> GruposDeOcupacao:
     """Os grupos de ocupação de uma pergunta de comparação, sem as palavras da própria comparação."""
-    return tuple(grupo for grupo in grupos_de_ocupacao(pergunta) if grupo[0] not in _PALAVRAS_DA_COMPARACAO)
+    grupos = tuple(g for g in _grupos_sem_apelidos(pergunta) if g[0] not in _PALAVRAS_DA_COMPARACAO)
+    return _aplicar_apelidos(grupos)
 
 
 def nome_cobre(nome_da_ocupacao: str, conceitos: GruposDeOcupacao) -> bool:

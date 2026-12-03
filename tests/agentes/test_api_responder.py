@@ -229,3 +229,93 @@ def test_curriculo_fora_do_contrato_e_422(curriculo):
         validar("pedido", corpo)
     r = Montagem().enviar(corpo)
     assert r.status_code == 422 and "aaaa" not in r.text
+
+
+NOVOS = {"pergunta_pendente": "cargo", "salario_informado": 6000.0}
+ANTIGA = {"salario": True, "direitos": False, "cbo_familia": None, "cbo_familia_nome": None,
+          "ocupacao": None, "uf": None}
+
+
+def _pergunta_de_salario_sem_cargo(montagem, **extras):
+    return montagem.enviar(pedido(pergunta="Quanto ganha uma mulher em SP? Eu ganho R$ 6.000", **extras)).json()
+
+
+def test_resposta_sem_a_variavel_nao_traz_os_campos_novos_na_lembranca():
+    r = _pergunta_de_salario_sem_cargo(Montagem())
+    validar("resposta", r)
+    assert r["aprovada"] is True and "pergunta_pendente" not in r["lembranca"]
+    assert "salario_informado" not in r["lembranca"]
+
+
+def test_resposta_com_a_variavel_traz_os_campos_novos():
+    r = _pergunta_de_salario_sem_cargo(Montagem(lembranca_estendida=True))
+    validar("resposta", r)
+    assert r["lembranca"]["pergunta_pendente"] == "cargo" and r["lembranca"]["salario_informado"] == 6000.0
+    assert r["bloqueada"] is False and r["fora_de_escopo"] is False
+
+
+def test_pedido_com_lembranca_antiga_sem_os_campos_novos_continua_valido():
+    corpo = pedido(pergunta="e no DF?", lembranca=ANTIGA)
+    validar("pedido", corpo)
+    assert Montagem().enviar(corpo).status_code == 200
+    com_novos = pedido(pergunta="e no DF?", lembranca={**ANTIGA, **NOVOS})
+    validar("pedido", com_novos)
+    assert Montagem().enviar(com_novos).status_code == 200
+
+
+@pytest.mark.parametrize("pendente", ["cargo", "uf", "cargo_uf", None])
+def test_schema_aceita_lembranca_com_e_sem_pergunta_pendente(pendente):
+    validar("lembranca", ANTIGA)
+    validar("lembranca", {**ANTIGA, "pergunta_pendente": pendente, "salario_informado": None})
+    validar("lembranca", {**ANTIGA, "pergunta_pendente": pendente, "salario_informado": 5000.5})
+
+
+def test_schema_recusa_pergunta_pendente_desconhecida():
+    with pytest.raises(jsonschema.ValidationError):
+        validar("lembranca", {**ANTIGA, "pergunta_pendente": "nome"})
+    r = Montagem().enviar(pedido(lembranca={**ANTIGA, "pergunta_pendente": "nome"}))
+    assert r.status_code == 422
+
+
+@pytest.mark.parametrize("valor", [float("nan"), float("inf"), -1.0, 0, -0.0])
+def test_salario_informado_invalido_no_pedido_e_422(valor):
+    corpo = json.dumps(pedido(pergunta="e no DF?", lembranca={**ANTIGA, "salario_informado": valor}))
+    r = Montagem().cliente.post("/v1/responder", content=corpo, headers={**AUTORIZACAO,
+                                                                         "Content-Type": "application/json"})
+    assert r.status_code == 422
+
+
+def test_salario_informado_invalido_e_recusado_pelo_schema():
+    for valor in (0, -5):
+        with pytest.raises(jsonschema.ValidationError):
+            validar("lembranca", {**ANTIGA, "salario_informado": valor})
+
+
+def test_salario_informado_valido_e_aceito():
+    corpo = pedido(pergunta="e no DF?", lembranca={**ANTIGA, "salario_informado": 5000})
+    validar("pedido", corpo)
+    assert Montagem().enviar(corpo).status_code == 200
+
+
+@pytest.mark.parametrize("valor, esperado", [
+    (None, False), ("", False), ("0", False), ("nao", False), ("1", True), ("true", True), ("TRUE", True),
+    ("sim", True), (" on ", True)])
+def test_variavel_da_lembranca_estendida_na_montagem(monkeypatch, valor, esperado):
+    from src.agentes.adapters import api
+
+    capturado = {}
+    monkeypatch.setattr(api, "carregar_ambiente", lambda: None)
+    monkeypatch.setattr(api, "criar_rastreador", lambda aceitos: RastreadorNulo())
+    monkeypatch.setattr(api, "redator_de_ambiente", lambda **_: RedatorFake())
+    monkeypatch.setattr(api.BuscadorArtemisRag, "de_ambiente", classmethod(
+        lambda cls: type("B", (), {"parcial": False, "buscar": lambda self, tema, k: []})()))
+    monkeypatch.setattr(api, "ConsultaRais", ConsultaFake)
+    monkeypatch.setattr(api, "analista_de_ambiente", lambda **_: None)
+    monkeypatch.setattr(api, "criar_app", lambda *a, **k: capturado.update(k))
+    monkeypatch.setenv("ARTEMIS_AGENTS_TOKEN", "t" * 20)
+    if valor is None:
+        monkeypatch.delenv("ARTEMIS_LEMBRANCA_ESTENDIDA", raising=False)
+    else:
+        monkeypatch.setenv("ARTEMIS_LEMBRANCA_ESTENDIDA", valor)
+    api.montar_app()
+    assert capturado["lembranca_estendida"] is esperado
