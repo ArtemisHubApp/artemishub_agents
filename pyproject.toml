@@ -36,8 +36,10 @@ dev = [
     "ruff>=0.17.5",
 ]
 eda = [
+    "matplotlib>=3.9",
     "scikit-learn>=1.9.1",
     "scipy>=1.18.1",
+    "seaborn>=0.13",
     "statsmodels>=0.15.0",
 ]
 ml = [
