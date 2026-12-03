@@ -89,7 +89,7 @@ uv run dvc pull data/processed/rais_stem_2025_brasil.parquet.dvc data/processed/
 
 Para reproduzir as tabelas agregadas de 2025, execute `uv run python -m src.salarios gerar --ano 2025`. Nunca grave credenciais em `.dvc/config` nem as versione.
 
-Os prompts da Análise (`artemis/analise-resposta`) e da simulação de negociação (`artemis/negociacao-recrutador` e `artemis/negociacao-feedback`, label `production`) moram só no Langfuse, nunca no repo. Por isso o LLM só é usado com as chaves do LLM e do Langfuse; sem elas, os agentes usam fallbacks padrão locais (sem LLM) e não há rastreio, e a demo roda mesmo assim. Detalhes, fluxo e o que aparece no Langfuse: [docs/multiagentes.md](docs/multiagentes.md).
+Os prompts da Análise (`artemis/analise-resposta`) e da simulação de negociação (`artemis/negociacao-recrutador` e `artemis/negociacao-feedback`, label `production`) moram só no Langfuse, nunca no repo. Por isso o LLM só é usado com as chaves do LLM e do Langfuse; sem elas, a Análise usa um rascunho padrão (sem LLM), a simulação `/negociar` informa indisponibilidade e não há rastreio, e a demo roda mesmo assim. Detalhes, fluxo e o que aparece no Langfuse: [docs/multiagentes.md](docs/multiagentes.md).
 
 O teste do leitor de currículo com OCR de verdade precisa do Tesseract com o português (`brew install tesseract tesseract-lang` ou `apt install tesseract-ocr tesseract-ocr-por`); sem ele, o teste é pulado.
 

@@ -4,13 +4,12 @@ from __future__ import annotations
 
 from src.agentes.domain.negociacao import (
     MAX_TURNOS,
-    ContextoNegociacao,
-    MensagemNegociacao,
+    STATUS_VALIDOS,
     ReferenciaSalarial,
+    SimuladorIndisponivel,
     TurnoNegociador,
     aplicar_trava_de_turnos,
     eh_comando_encerrar,
-    feedback_padrao,
     referencia_de_dados_salariais,
 )
 
@@ -73,23 +72,6 @@ def test_trava_de_turnos_preserva_acordo_no_ultimo_turno() -> None:
     assert resultado == turno
 
 
-def test_feedback_padrao_contem_quatro_blocos_e_referencia() -> None:
-    contexto = ContextoNegociacao(
-        cenario="nova_vaga",
-        cargo="Analista de Sistemas",
-        uf="SP",
-        referencia=ReferenciaSalarial(piso=6000.0, mediana=9000.0, teto=12000.0, fonte="RAIS 2025", uf="SP"),
-        salario_alvo=10000.0,
-    )
-    historico = [
-        MensagemNegociacao(papel="recrutador", conteudo="Temos uma vaga aberta. Qual sua pretensão?"),
-        MensagemNegociacao(papel="usuaria", conteudo="Busco R$ 10.000 pelas minhas entregas."),
-    ]
-    texto = feedback_padrao(contexto, historico, status="acordo_fechado")
-    assert "Resultado da Negociação vs. Referência de Mercado" in texto
-    assert "Pontos Fortes" in texto
-    assert "Pontos de Atenção" in texto
-    assert "Reescrita Prática" in texto
-    assert "Analista de Sistemas" in texto
-    assert "9.000" in texto or "9000" in texto
-    assert "10.000" in texto or "10000" in texto
+def test_status_validos_e_excecao_indisponivel() -> None:
+    assert STATUS_VALIDOS == frozenset({"em_andamento", "acordo_fechado", "impasse", "encerrado_pela_usuaria"})
+    assert issubclass(SimuladorIndisponivel, RuntimeError)

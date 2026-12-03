@@ -28,7 +28,13 @@ from src.agentes.application.portas import (
     Rastreador,
 )
 from src.agentes.demo import Responder, carregar_ambiente, montar
-from src.agentes.domain.negociacao import CenarioNegociacao, ReferenciaSalarial, referencia_de_dados_salariais
+from src.agentes.domain.negociacao import (
+    MSG_SIMULADOR_INDISPONIVEL,
+    CenarioNegociacao,
+    ReferenciaSalarial,
+    SimuladorIndisponivel,
+    referencia_de_dados_salariais,
+)
 
 BOAS_VINDAS = (
     "Artemis: pergunte sobre salário em carreiras STEM ou sobre seus direitos no trabalho.\n"
@@ -175,10 +181,15 @@ def conversar(
                 escrever(DESPEDIDA)
                 return 0
             if comando == "/negociar":
-                if negociar:
+                if not negociar:
+                    escrever(f"artemis> {MSG_SIMULADOR_INDISPONIVEL}")
+                    continue
+                try:
                     negociar(ler, escrever)
-                else:
-                    escrever("Simulação de negociação indisponível neste modo.")
+                except SimuladorIndisponivel:
+                    escrever(f"artemis> {MSG_SIMULADOR_INDISPONIVEL}")
+                except Exception as erro:
+                    escrever(f"artemis> Não consegui continuar a simulação agora ({type(erro).__name__}).")
                 continue
             if comando == "/passos":
                 mostrar_passos = not mostrar_passos
@@ -213,13 +224,17 @@ def main() -> None:
     print("Montando os agentes...")
     memoria = MemoriaEmProcesso()
     responder = montar(sessao=sessao, interface="chat", memoria=memoria)
-    negociador, avaliador = negociacao_de_ambiente()
-    simular = criar_simulador_negociacao(
-        consulta=ConsultaRais(),
-        negociador=negociador,
-        avaliador=avaliador,
-        memoria=memoria,
-        sessao=sessao,
+    par_negociacao = negociacao_de_ambiente()
+    simular = (
+        criar_simulador_negociacao(
+            consulta=ConsultaRais(),
+            negociador=par_negociacao[0],
+            avaliador=par_negociacao[1],
+            memoria=memoria,
+            sessao=sessao,
+        )
+        if par_negociacao
+        else None
     )
     raise SystemExit(conversar(responder, esquecer=lambda: memoria.esquecer(sessao), negociar=simular))
 

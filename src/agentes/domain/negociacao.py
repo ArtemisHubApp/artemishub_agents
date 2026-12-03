@@ -1,4 +1,4 @@
-"""Domínio da simulação de negociação salarial (RF-09): tipos, regras puras e fallback determinístico."""
+"""Domínio da simulação de negociação salarial (RF-09): tipos e regras puras."""
 
 from __future__ import annotations
 
@@ -12,10 +12,25 @@ PerfilRecrutador = Literal["colaborativo", "realista", "rigido"]
 StatusNegociacao = Literal["em_andamento", "acordo_fechado", "impasse", "encerrado_pela_usuaria"]
 PapelMensagem = Literal["recrutador", "usuaria"]
 
+STATUS_VALIDOS: frozenset[str] = frozenset(
+    {"em_andamento", "acordo_fechado", "impasse", "encerrado_pela_usuaria"}
+)
+
 MAX_TURNOS = 10
 PERFIL_PADRAO: PerfilRecrutador = "realista"
 MSG_FECHAMENTO_LIMITE = "Vou levar sua proposta para a diretoria e retornamos em seguida."
+MSG_SIMULADOR_INDISPONIVEL = (
+    "Simulação de negociação indisponível no momento (requer LLM e Langfuse configurados)."
+)
+MSG_TURNO_NEUTRO = "Não consegui processar a resposta agora. Pode repetir ou reformular sua última fala?"
+MSG_AVALIACAO_INDISPONIVEL = (
+    "Não foi possível gerar a avaliação da IA no momento (serviço indisponível)."
+)
 COMANDOS_ENCERRAR = frozenset({"/encerrar", "/sair", "/fim"})
+
+
+class SimuladorIndisponivel(RuntimeError):
+    """Lançada quando o simulador não tem LLM ou Langfuse disponíveis para operar."""
 
 
 @dataclass(frozen=True)
@@ -97,76 +112,3 @@ def formatar_reais(valor: float) -> str:
     """Formata um valor numérico em reais no padrão brasileiro (`R$ 9.000,00`)."""
     inteiro, _, centavos = f"{valor:,.2f}".partition(".")
     return f"R$ {inteiro.replace(',', '.')},{centavos}"
-
-
-def resposta_padrao_recrutador(
-    contexto: ContextoNegociacao,
-    historico: list[MensagemNegociacao],
-    turnos: int,
-) -> TurnoNegociador:
-    """Resposta determinística para execução sem LLM/Langfuse (testes e modo offline)."""
-    if not historico:
-        abertura = (
-            f"Olá! Vamos conversar sobre sua solicitação de aumento/promoção como {contexto.cargo} ({contexto.uf}). "
-            "Quais resultados recentes e faixa salarial você gostaria de apresentar?"
-            if contexto.cenario == "aumento_promocao"
-            else f"Olá! Obrigada pelo interesse na vaga de {contexto.cargo} ({contexto.uf}). "
-            "Qual é a sua pretensão salarial e o que fundamenta esse valor?"
-        )
-        return TurnoNegociador(resposta_recrutador=abertura, status_negociacao="em_andamento")
-
-    if turnos >= 2:
-        alvo = formatar_reais(contexto.salario_alvo) if contexto.salario_alvo else "a faixa apresentada"
-        return TurnoNegociador(
-            resposta_recrutador=f"Seus argumentos são consistentes. Podemos fechar em {alvo}.",
-            status_negociacao="acordo_fechado",
-        )
-    return TurnoNegociador(
-        resposta_recrutador=(
-            "Entendo seu ponto, mas nosso orçamento atual está próximo da mediana. Como você justifica?"
-        ),
-        status_negociacao="em_andamento",
-    )
-
-
-def feedback_padrao(
-    contexto: ContextoNegociacao,
-    historico: list[MensagemNegociacao],
-    status: StatusNegociacao,
-) -> str:
-    """Gera diagnóstico estruturado nos 4 blocos quando o avaliador LLM não está configurado."""
-    ref = contexto.referencia
-    faixa = (
-        f"piso {formatar_reais(ref.piso)}, mediana {formatar_reais(ref.mediana)}, teto {formatar_reais(ref.teto)} "
-        f"({ref.fonte}, {ref.uf})"
-        if ref
-        else "referência salarial da RAIS não disponível para este recorte"
-    )
-    alvo_txt = formatar_reais(contexto.salario_alvo) if contexto.salario_alvo else "não informado"
-    falas_usuaria = [m.conteudo for m in historico if m.papel == "usuaria"]
-    primeira_fala = falas_usuaria[0] if falas_usuaria else "(nenhuma fala registrada)"
-    mediana_ref = formatar_reais(ref.mediana) if ref else "R$ [Mediana]"
-    alvo_ref = formatar_reais(contexto.salario_alvo) if contexto.salario_alvo else "R$ [Alvo]"
-
-    return "\n\n".join([
-        (
-            "1. Resultado da Negociação vs. Referência de Mercado\n"
-            f"- Cargo/UF: {contexto.cargo} ({contexto.uf}) | Desfecho: {status}\n"
-            f"- Valor alvo informado: {alvo_txt}\n"
-            f"- Referência de mercado Artemis: {faixa}"
-        ),
-        (
-            "2. Pontos Fortes (O que funcionou)\n"
-            "- Você manteve a conversa estruturada dentro do contexto da posição e buscou defender sua remuneração."
-        ),
-        (
-            "3. Pontos de Atenção (Onde perdeu força)\n"
-            "- Sempre conecte cada pedido salarial a entregas mensuráveis e à mediana de mercado antes de ceder."
-        ),
-        (
-            '4. Reescrita Prática ("Como dizer da próxima vez")\n'
-            f'- O que você disse: "{primeira_fala}"\n'
-            f'- Como reformular: "Considerando as entregas que liderei recentemente e a mediana de {mediana_ref} '
-            f'para {contexto.cargo} ({contexto.uf}), busco um pacote de {alvo_ref}."'
-        ),
-    ])
