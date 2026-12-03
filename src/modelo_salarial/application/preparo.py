@@ -43,10 +43,11 @@ def imputar_jornada(dados: pd.DataFrame, jornada: MedianaPorRecorte) -> pd.DataF
 
     A marcação não é variável do modelo: serve para registrar as métricas com e sem esses vínculos (#5).
     """
-    ausente = dados["horas_contratuais"].isna()
+    # No parquet, a jornada é inteiro que aceita vazio (Int64), e a mediana pode ser quebrada (42,5)
+    horas = dados["horas_contratuais"].astype("float64")
     return dados.assign(
-        horas_contratuais=dados["horas_contratuais"].fillna(jornada.prever(dados)),
-        jornada_imputada=ausente,
+        horas_contratuais=horas.fillna(jornada.prever(dados)),
+        jornada_imputada=horas.isna(),
     )
 
 

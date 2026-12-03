@@ -78,6 +78,18 @@ def test_imputa_jornada_ausente_e_marca():
     assert imputados["jornada_imputada"].tolist() == [True, False]
 
 
+def test_imputa_mediana_quebrada_em_coluna_de_inteiros_que_aceita_vazio():
+    # No parquet real, horas_contratuais é Int64; a mediana pode dar 42,5
+    treino = pd.DataFrame([vinculo(horas_contratuais=40)] * 15 + [vinculo(horas_contratuais=45)] * 15)
+    treino = treino.astype({"horas_contratuais": "Int64"})
+    jornada = MedianaPorRecorte.ajustar(treino, "horas_contratuais", n_minimo=30)
+    dados = pd.DataFrame([vinculo(horas_contratuais=None), vinculo(horas_contratuais=44)]).astype(
+        {"horas_contratuais": "Int64"}
+    )
+    imputados = imputar_jornada(dados, jornada)
+    assert imputados["horas_contratuais"].tolist() == [42.5, 44.0]
+
+
 def test_cbo_sem_nenhuma_jornada_no_treino_usa_mediana_geral():
     treino = pd.DataFrame([vinculo(horas_contratuais=36.0)] * 30 + [vinculo(cbo="214205", horas_contratuais=None)] * 30)
     jornada = MedianaPorRecorte.ajustar(treino, "horas_contratuais", n_minimo=30)
