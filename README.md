@@ -39,7 +39,8 @@ docker build -f leitor.Dockerfile -t artemis-leitor .              # imagem isol
 
 ```mermaid
 flowchart LR
-    BE[artemishub_backend] --> CLA[Classificador de intenção]
+    BE[artemishub_backend] --> GR[Guardrail]
+    GR --> CLA[Classificador de intenção]
     CLA --> ORQ[Orquestrador]
     CLA -.-> LLM
     ORQ --> A1[Agentes especialistas]
