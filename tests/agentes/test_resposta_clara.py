@@ -106,8 +106,19 @@ def test_cargo_dito_falso_sem_cargo(pergunta):
 
 
 @pytest.mark.parametrize("pergunta", [
-    "quanto ganha uma astronauta?", "sou astronauta em SP", "trabalho como veterinária",
+    "quanto ganha uma astronauta?", "sou astronauta em SP", "atuo como cientista de dados",
+    "sou engenheira de dados", "sou dev em sp", "quanto ganha uma enfermeira?", "sou gerente e ganho 9 mil",
+    "trabalho como veterinária",
     "quanto ganha uma analista?", "atuo como astronauta", "cargo de astronauta, quanto ganha?",
 ])
 def test_cargo_dito_verdadeiro_com_marcador_e_cargo(pergunta):
     assert cargo_dito(pergunta) is True
+
+
+@pytest.mark.parametrize("pergunta", [
+    "como saber se meu salario ta justo?", "como posso saber quanto ganhar?", "como funciona o salario?",
+    "como estou de salario?", "quanto uma jovem ganha", "sou nova na empresa, ganho bem?", "sou muito mal paga?",
+    "sou negra e ganho pouco", "uma colega ganha mais", "uma vaga de dados paga quanto",
+])
+def test_cargo_dito_falso_em_perguntas_comuns_com_como_e_adjetivos(pergunta):
+    assert cargo_dito(pergunta) is False

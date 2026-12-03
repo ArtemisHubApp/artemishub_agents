@@ -62,7 +62,8 @@ _PALAVRAS_DA_PERGUNTA = {
     "nesse", "ganhar", "paga", "pagam", "vale", "pena", "mercado", "brasil", "quando", "comeco", "inicio",
     "iniciante", "junior", "pleno", "senior", "tem", "ter", "tenho", "anos", "ano",
     "deveria", "devia", "devo", "deve", "sera", "medio", "salarial", "normal", "pouco", "pessoa", "promovida",
-    "promovido",
+    "promovido", "saber", "posso", "funciona", "estou", "jovem", "muito", "mal", "nova", "negra", "colega", "mais",
+    "mae", "vaga",
     # abreviações e escrita de chat
     "eh", "vc", "vcs", "pq", "tbm", "tb", "qto", "qnt", "ta",
 }
@@ -149,7 +150,7 @@ def termo_de_ocupacao(pergunta: str) -> str:
     return " ".join(termos)
 
 
-_MARCADOR_DE_CARGO = re.compile(r"\b(?:sou|uma|um|como|trabalho de|trabalho como|atuo como|cargo de)\s+([a-z]+)")
+_MARCADOR_DE_CARGO = re.compile(r"\b(?:sou|uma|um|trabalho de|trabalho como|atuo como|cargo de)\s+([a-z]+)")
 
 
 def cargo_dito(pergunta: str) -> bool:
