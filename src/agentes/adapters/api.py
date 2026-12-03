@@ -77,7 +77,7 @@ class _Lembranca(_Contrato):
     ocupacao: Annotated[Texto, Field(max_length=200)] | None
     uf: Annotated[Texto, Field(max_length=2)] | None
     pergunta_pendente: Literal["cargo", "uf", "cargo_uf"] | None = None  # lembranças antigas não têm
-    salario_informado: float | None = None
+    salario_informado: Annotated[float, Field(gt=0, allow_inf_nan=False)] | None = None
 
 
 class _Curriculo(_Contrato):

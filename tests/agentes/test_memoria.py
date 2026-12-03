@@ -10,7 +10,8 @@ from src.agentes.adapters.memoria import MemoriaEmProcesso
 from src.agentes.application.grafo import construir_grafo, responder
 from src.agentes.domain.modelos import Lembranca
 from src.agentes.domain.resposta import MSG_FORA_DE_ESCOPO, mensagem_de_pergunta
-from tests.agentes.test_grafo import BuscadorFake, ConsultaFake, RedatorFake
+from tests.agentes.test_dominio import DADOS
+from tests.agentes.test_grafo import OCUPACAO, BuscadorFake, ConsultaFake, RedatorFake
 
 
 def _grafo(memoria, consulta=None):
@@ -207,7 +208,7 @@ def test_valor_do_salario_nunca_aparece_no_que_o_rastreio_grava():
     class ConsultaQueRepeteOValor(ConsultaFake):
         def consultar(self, cbo_familia, uf, salario):
             super().consultar(cbo_familia, uf, salario)
-            return {**__import__("tests.agentes.test_dominio", fromlist=["DADOS"]).DADOS,
+            return {**DADOS,
                     "salario_informado": {"valor": salario, "vs_mediana_feminino_pct": 1.0,
                                           "vs_mediana_masculino_pct": 1.0}}
 
@@ -222,3 +223,40 @@ def test_valor_do_salario_nunca_aparece_no_que_o_rastreio_grava():
     assert any(nome == "consultar-rais" for nome, *_ in rastreador.registros)
     entradas = [e for n, t, e, _ in rastreador.registros if n == "consultar-rais" and t == "entrada"]
     assert all(e["salario_informado"] is True for e in entradas)
+
+
+ENGENHARIA = {"cbo": "214205", "cbo_nome": "Engenheiro civil", "cbo_familia": "2142",
+              "cbo_familia_nome": "Engenheiros civis"}
+
+
+class _ConsultaComEngenharia(ConsultaFake):
+    def buscar_ocupacao_por_grupos(self, grupos):
+        self.grupos_buscados.append(grupos)
+        variantes = {v for grupo in grupos for v in grupo}
+        return [OCUPACAO] if "analista" in variantes else [ENGENHARIA] if "engenheiro" in variantes else []
+
+
+def test_salario_lembrado_nao_vai_para_a_consulta_de_outra_ocupacao_mas_continua_lembrado():
+    memoria, consulta = MemoriaEmProcesso(), _ConsultaComEngenharia()
+    grafo, _ = _grafo(memoria, consulta)
+    responder(grafo, "Sou analista de sistemas em SP e ganho R$ 7.500. Está justo?", sessao="s1")
+    responder(grafo, "Quanto ganha uma engenheira civil no DF?", sessao="s1")
+    assert consulta.consultas[-1] == ("2142", "DF", None)
+    lembranca = memoria.recuperar("s1")
+    assert lembranca.cbo_familia == "2142" and lembranca.salario_informado == 7500.0
+
+
+def test_salario_lembrado_continua_na_mesma_familia():
+    memoria, consulta = MemoriaEmProcesso(), _ConsultaComEngenharia()
+    grafo, _ = _grafo(memoria, consulta)
+    responder(grafo, "Sou analista de sistemas em SP e ganho R$ 7.500. Está justo?", sessao="s1")
+    responder(grafo, "e no DF?", sessao="s1")
+    assert consulta.consultas[-1] == ("2124", "DF", 7500.0)
+
+
+def test_salario_lembrado_com_pergunta_pendente_vai_para_a_consulta():
+    memoria, consulta = MemoriaEmProcesso(), _ConsultaComEngenharia()
+    grafo, _ = _grafo(memoria, consulta)
+    responder(grafo, "Quanto ganha uma mulher? Eu ganho R$ 6.000", sessao="s1")
+    responder(grafo, "engenheira civil em SP", sessao="s1")
+    assert consulta.consultas[-1] == ("2142", "SP", 6000.0)

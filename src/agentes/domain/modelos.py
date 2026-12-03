@@ -47,9 +47,12 @@ class Lembranca:
 
     Nunca o sexo, a raça ou a origem da usuária: memória com dados pessoais é vetor de viés em LLMs (relatório de
     vieses do projeto) e exige decisão de LGPD. O salário que ela informou passou a ser lembrado por decisão de
-    03/12 (sem isso a Artemis pergunta a toda hora). O valor não aparece nos `passos`, nos logs nem no span
-    `consultar-rais` do Langfuse, e nunca entra num prompt de classificação de intenção; fora isso, segue como um
-    salário digitado na pergunta (consulta à RAIS, rascunho, prompt do redator e resposta).
+    03/12 (sem isso a Artemis pergunta a toda hora). O valor não aparece nos `passos`, nos logs, no span
+    `consultar-rais` (só um booleano) nem em prompt de classificação de intenção. Mas o `CallbackHandler` do
+    LangGraph grava o estado de cada nó no Langfuse, então `parametros.salario` e `lembranca.salario_informado`
+    chegam lá como o salário digitado na pergunta já chegava (decisão de 24/11). Só vale para a mesma ocupação
+    da lembrança (ou para a resposta ao que foi perguntado); o resto segue como salário digitado (consulta à
+    RAIS, rascunho, prompt do redator e resposta).
     """
 
     salario: bool

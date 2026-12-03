@@ -146,6 +146,11 @@ def termo_de_ocupacao(pergunta: str) -> str:
 
 
 def grupos_de_ocupacao(pergunta: str) -> GruposDeOcupacao:
+    """Os grupos da pergunta já com os apelidos aplicados ("dev", "desenvolvedora" sozinha)."""
+    return _aplicar_apelidos(_grupos_sem_apelidos(pergunta))
+
+
+def _grupos_sem_apelidos(pergunta: str) -> GruposDeOcupacao:
     """Extrai conceitos e preserva juntas as formas original e CBO de cada palavra.
 
     `termo_de_ocupacao` permanece como formato de string legado; o grafo usa estes grupos para que formas
@@ -167,7 +172,7 @@ def grupos_de_ocupacao(pergunta: str) -> GruposDeOcupacao:
         if chave not in vistos:
             grupos.append(variantes)
             vistos.add(chave)
-    return _aplicar_apelidos(tuple(grupos))
+    return tuple(grupos)
 
 
 def _aplicar_apelidos(grupos: GruposDeOcupacao) -> GruposDeOcupacao:
@@ -181,7 +186,8 @@ def _aplicar_apelidos(grupos: GruposDeOcupacao) -> GruposDeOcupacao:
 
 def conceitos_da_comparacao(pergunta: str) -> GruposDeOcupacao:
     """Os grupos de ocupação de uma pergunta de comparação, sem as palavras da própria comparação."""
-    return tuple(grupo for grupo in grupos_de_ocupacao(pergunta) if grupo[0] not in _PALAVRAS_DA_COMPARACAO)
+    grupos = tuple(g for g in _grupos_sem_apelidos(pergunta) if g[0] not in _PALAVRAS_DA_COMPARACAO)
+    return _aplicar_apelidos(grupos)
 
 
 def nome_cobre(nome_da_ocupacao: str, conceitos: GruposDeOcupacao) -> bool:

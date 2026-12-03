@@ -71,6 +71,7 @@ class Estado(TypedDict, total=False):
     resposta_final: str
     pergunta_ao_usuario: str | None  # texto fixo quando falta o cargo; vai direto para a resposta
     pergunta_pendente: str | None
+    salario_a_lembrar: float | None  # o da pergunta ou o lembrado; só código usa
     passos: Annotated[list[str], operator.add]
 
 
@@ -119,14 +120,18 @@ def construir_grafo(
             uf = lembranca.uf
             herdados.append("UF")
         salario = extrair_salario(pergunta)
-        if salario is None and lembranca:
-            salario = lembranca.salario_informado  # só código usa o valor lembrado
+        a_lembrar = salario if salario is not None else lembranca.salario_informado if lembranca else None
+        # o salário lembrado só vale para a mesma ocupação (ou para a resposta ao que foi perguntado)
+        mesma_ocupacao = bool(familia) and lembranca is not None and familia == lembranca.cbo_familia
+        if salario is None and lembranca and (lembranca.pergunta_pendente or mesma_ocupacao):
+            salario = lembranca.salario_informado
         parametros = Parametros(termo, familia, nome, uf or "BR", salario, ocupacao=ocupacao)
         if intencao.salario and not intencao.direitos and not familia:
             pendente = "cargo" if uf else "cargo_uf"
             return {"bloqueio": None, "intencao": intencao, "parametros": parametros, "tentativas": 0,
-                    "pergunta_pendente": pendente, "validacao": Validacao(True),  # texto fixo: nada a validar
-                    "pergunta_ao_usuario": mensagem_de_pergunta(salario_conhecido=salario is not None),
+                    "pergunta_pendente": pendente, "salario_a_lembrar": a_lembrar,
+                    "validacao": Validacao(True),  # texto fixo: nada a validar
+                    "pergunta_ao_usuario": mensagem_de_pergunta(salario_conhecido=a_lembrar is not None),
                     "passos": [f"orquestrador: salário sem cargo reconhecido; pergunta {pendente.replace('_', ' e ')}"]}
         temas = [t for t, pedido in (("salário", intencao.salario), ("direitos", intencao.direitos)) if pedido]
         passo = f"orquestrador: intenção {' + '.join(temas) or 'fora de escopo'}"
@@ -135,7 +140,8 @@ def construir_grafo(
             passo += f"; ocupação {ocupacao or termo} ({familia_texto}), UF {parametros.uf}"
         if herdados:
             passo += f" ({', '.join(herdados)} {'lembradas' if len(herdados) > 1 else 'lembrada'} da conversa)"
-        return {"bloqueio": None, "intencao": intencao, "parametros": parametros, "tentativas": 0, "passos": [passo]}
+        return {"bloqueio": None, "intencao": intencao, "parametros": parametros, "tentativas": 0,
+                "salario_a_lembrar": a_lembrar, "passos": [passo]}
 
     def _ocupacoes_citadas(pergunta: str) -> list[dict[str, str]]:
         """Ocupações cujo nome cobre tudo o que sobra da pergunta; na dúvida, nenhuma."""
@@ -231,7 +237,7 @@ def construir_grafo(
             return None
         nova = Lembranca(intencao.salario, intencao.direitos, parametros.cbo_familia,
                          parametros.cbo_familia_nome, parametros.ocupacao, parametros.uf,
-                         estado.get("pergunta_pendente"), parametros.salario)
+                         estado.get("pergunta_pendente"), estado.get("salario_a_lembrar"))
         if memoria and sessao:
             memoria.lembrar(sessao, nova)
         return nova

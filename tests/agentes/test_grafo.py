@@ -183,6 +183,7 @@ def test_comparacao_com_ocupacao_que_so_bate_em_parte_nao_traz_numeros():
 @pytest.mark.parametrize("pergunta, com_numeros", [
     ("Uma engenheira civil pode ganhar menos que um colega homem?", True),
     ("Uma cientista de dados pode ganhar menos que um homem na mesma função?", True),
+    ("Uma desenvolvedora pode ganhar menos que um homem na mesma função?", True),
     ("Posso ganhar menos que um colega homem na mesma função?", False),
     ("Uma empresa pode pagar menos para mulheres na mesma função?", False),
     ("É legal a chefia pagar menos para quem acabou de voltar da licença?", False),
@@ -191,6 +192,12 @@ def test_comparacao_com_o_catalogo_real_de_ocupacoes(pergunta, com_numeros):
     estado = responder(construir_grafo(BuscadorFake(), ConsultaRais(), RedatorFake()), pergunta)
     assert estado["intencao"] == Intencao(com_numeros, True)
     assert (estado.get("dados_salariais") is not None) is com_numeros
+
+
+def test_desenvolvedora_na_comparacao_vai_para_desenvolvimento_de_sistemas():
+    estado = responder(construir_grafo(BuscadorFake(), ConsultaRais(), RedatorFake()),
+                       "Uma desenvolvedora pode ganhar menos que um homem na mesma função?")
+    assert estado["parametros"].cbo_familia == "2124"
 
 
 def test_salario_e_direitos_sem_cargo_segue_o_fluxo_anterior_com_a_lei():

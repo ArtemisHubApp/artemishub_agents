@@ -275,3 +275,47 @@ def test_schema_recusa_pergunta_pendente_desconhecida():
         validar("lembranca", {**ANTIGA, "pergunta_pendente": "nome"})
     r = Montagem().enviar(pedido(lembranca={**ANTIGA, "pergunta_pendente": "nome"}))
     assert r.status_code == 422
+
+
+@pytest.mark.parametrize("valor", [float("nan"), float("inf"), -1.0, 0, -0.0])
+def test_salario_informado_invalido_no_pedido_e_422(valor):
+    corpo = json.dumps(pedido(pergunta="e no DF?", lembranca={**ANTIGA, "salario_informado": valor}))
+    r = Montagem().cliente.post("/v1/responder", content=corpo, headers={**AUTORIZACAO,
+                                                                         "Content-Type": "application/json"})
+    assert r.status_code == 422
+
+
+def test_salario_informado_invalido_e_recusado_pelo_schema():
+    for valor in (0, -5):
+        with pytest.raises(jsonschema.ValidationError):
+            validar("lembranca", {**ANTIGA, "salario_informado": valor})
+
+
+def test_salario_informado_valido_e_aceito():
+    corpo = pedido(pergunta="e no DF?", lembranca={**ANTIGA, "salario_informado": 5000})
+    validar("pedido", corpo)
+    assert Montagem().enviar(corpo).status_code == 200
+
+
+@pytest.mark.parametrize("valor, esperado", [
+    (None, False), ("", False), ("0", False), ("nao", False), ("1", True), ("true", True), ("TRUE", True),
+    ("sim", True), (" on ", True)])
+def test_variavel_da_lembranca_estendida_na_montagem(monkeypatch, valor, esperado):
+    from src.agentes.adapters import api
+
+    capturado = {}
+    monkeypatch.setattr(api, "carregar_ambiente", lambda: None)
+    monkeypatch.setattr(api, "criar_rastreador", lambda aceitos: RastreadorNulo())
+    monkeypatch.setattr(api, "redator_de_ambiente", lambda **_: RedatorFake())
+    monkeypatch.setattr(api.BuscadorArtemisRag, "de_ambiente", classmethod(
+        lambda cls: type("B", (), {"parcial": False, "buscar": lambda self, tema, k: []})()))
+    monkeypatch.setattr(api, "ConsultaRais", ConsultaFake)
+    monkeypatch.setattr(api, "analista_de_ambiente", lambda **_: None)
+    monkeypatch.setattr(api, "criar_app", lambda *a, **k: capturado.update(k))
+    monkeypatch.setenv("ARTEMIS_AGENTS_TOKEN", "t" * 20)
+    if valor is None:
+        monkeypatch.delenv("ARTEMIS_LEMBRANCA_ESTENDIDA", raising=False)
+    else:
+        monkeypatch.setenv("ARTEMIS_LEMBRANCA_ESTENDIDA", valor)
+    api.montar_app()
+    assert capturado["lembranca_estendida"] is esperado
