@@ -26,6 +26,14 @@
         },
         "uf": {
           "anyOf": [{ "allOf": [{ "$ref": "#/$defs/texto" }, { "maxLength": 2 }] }, { "type": "null" }]
+        },
+        "pergunta_pendente": {
+          "description": "O que a Artemis perguntou e espera na próxima mensagem. Opcional. \"uf\" é reservado para o #86.",
+          "enum": ["cargo", "uf", "cargo_uf", null]
+        },
+        "salario_informado": {
+          "description": "Salário que a usuária informou; só o código dos agentes usa o valor. Opcional.",
+          "anyOf": [{ "type": "number", "exclusiveMinimum": 0 }, { "type": "null" }]
         }
       }
     },

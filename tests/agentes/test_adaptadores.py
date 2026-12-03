@@ -247,7 +247,7 @@ def test_redator_de_ambiente_aceita_tempo_e_tentativas(monkeypatch):
     import langchain_openai
 
     criado = {}
-    monkeypatch.setattr(langchain_openai, "ChatOpenAI", lambda **campos: criado.update(campos))
+    monkeypatch.setattr(langchain_openai, "ChatOpenAI", lambda **campos: criado.update(campos) or RunnableLambda(str))
     for nome in ("LLM_API_KEY", "LLM_MODEL", "LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY"):
         monkeypatch.setenv(nome, "falso")
     redator_de_ambiente(timeout=20, tentativas_extras=0)

@@ -1,0 +1,132 @@
+# Modelo de faixa salarial
+
+Issue [#4](https://github.com/ArtemisHubApp/artemishub_agents/issues/4), em três partes: [#51](https://github.com/ArtemisHubApp/artemishub_agents/issues/51) (preparo, baseline e MLflow), [#52](https://github.com/ArtemisHubApp/artemishub_agents/issues/52) (modelo quantílico, conformal e go/no-go) e #53 (`estimar_faixa`). Desenho completo na [spec](superpowers/specs/2026-11-22-modelo-faixa-salarial-design.md) e decisão no [ADR-015](https://github.com/ArtemisHubApp/artemishub_docs/blob/staging/docs/adr/015-modelo-salarial.md).
+
+## Para que serve
+
+Dar à usuária uma faixa salarial de referência para o perfil dela (ocupação, UF, escolaridade, experiência) que não repita a desigualdade da RAIS. O modelo vai separar o efeito de sexo e raça do efeito do perfil (lógica da decomposição de Oaxaca-Blinder) e mostrar duas faixas: a do mercado hoje e a de referência. A #51 prepara os dados e mede a régua (baseline); a #52 treina o modelo, calibra as faixas e decide se ele vence a régua; a #53 entrega a faixa de referência para o agente.
+
+## Preparo dos dados
+
+Fonte: `data/processed/rais_stem_2025_brasil.parquet` (versionado com DVC). Valores em `config/modelo_salarial.toml` e `config/anos_estudo.csv`.
+
+1. **Jornada abaixo de 10 h semanais** sai do treino e do teste, porque gera salário por hora absurdo.
+2. **Divisão aleatória** com semente fixa: 70% treino, 10% calibração (usada na #52) e 20% teste.
+3. **Jornada ausente** é preenchida com a mediana da CBO × UF **do treino** (ou da CBO, ou geral, quando o recorte tem menos de 30 vínculos) e marcada em `jornada_imputada`. Ajustar só no treino evita que o teste "vaze" para o preparo.
+4. **Salário por hora** = remuneração média ÷ (jornada × 52/12). O alvo do modelo será o log dele.
+5. **Experiência potencial** (Mincer, 1974) = máx(0, idade − anos de estudo − 6). A RAIS não traz experiência, e a idade crua não pode mexer no valor da usuária (CF, art. 7º, XXX).
+
+## Baseline
+
+Dois "chutes simples", medidos no conjunto de teste e registrados no MLflow (experimento `modelo-faixa-salarial`):
+
+| Execução | Previsão | Papel |
+|---|---|---|
+| `baseline-mediana-cbo-uf` | Mediana da remuneração mensal da CBO × UF no treino (com recurso à CBO e ao geral) | **Régua do go/no-go:** o modelo da #52 precisa de MAE pelo menos 15% menor |
+| `baseline-mediana-hora` | Mediana do salário por hora da CBO × UF × a jornada do vínculo | Referência |
+
+As métricas saem no geral, sem os vínculos de jornada imputada e por sexo × raça (insumo da [#5](https://github.com/ArtemisHubApp/artemishub_agents/issues/5)). Sexo e raça não entram em nenhuma conta dos baselines.
+
+### Resultados do baseline
+
+Rodado em 03/12/2026 no parquet real (md5 `9736758f3a0d4570a6547666df680861`), com 495.053 vínculos no teste:
+
+| Execução | MAE | MAPE | R² em log |
+|---|---:|---:|---:|
+| `baseline-mediana-cbo-uf` | R$ 3.606,59 | 59,0% | 0,428 |
+| `baseline-mediana-hora` | R$ 3.632,30 | 57,9% | 0,429 |
+
+**Meta do go na #52:** MAE do modelo ≤ **R$ 3.065,60** (15% abaixo do `baseline-mediana-cbo-uf`). Sem os vínculos de jornada imputada, o MAE do baseline mensal é R$ 3.494,33 e a MAPE, 58,9%.
+
+**MAPE do `baseline-mediana-cbo-uf` por sexo × raça.** O MAE em reais cresce com o salário, então a comparação entre grupos usa a MAPE (erro em % do salário):
+
+| Raça/cor | Mulheres | Homens |
+|---|---:|---:|
+| Preta | 72,2% | 56,9% |
+| Parda | 70,7% | 57,1% |
+| Indígena | 65,0% | 52,4% |
+| Branca | 64,1% | 57,6% |
+| Amarela | 53,8% | 52,6% |
+| Não identificada | 54,4% | 59,2% |
+
+A mediana da CBO × UF mistura todo mundo e é puxada pelos homens, que são a maioria. Por isso o baseline superestima o salário de mulheres, principalmente pretas e pardas, e erra mais para elas. A distância entre o grupo com mais erro (mulheres pretas) e o com menos (homens indígenas) é de cerca de **20 p.p.**, contra a meta de no máximo 5 p.p. da #5. É a desigualdade que a abordagem de Oaxaca-Blinder da #52 precisa separar do efeito do perfil.
+
+## Comparação de famílias de modelos (LazyPredict)
+
+Antes do modelo final, `comparar` treina cerca de 35 regressores do scikit-learn com a configuração padrão numa amostra (40.000 vínculos do treino e 10.000 do teste, semente 42), prevendo o log do salário por hora. CBO, UF e divisão da CNAE entram como o salário médio da categoria no treino (target encoding): sem isso, o LazyPredict as transformaria em números arbitrários. Gaussian Process, Kernel Ridge, SVR, NuSVR e QuantileRegressor ficam de fora porque não escalam para dezenas de milhares de linhas. A comparação prevê só o centro, não a faixa: serve para escolher a família de modelo.
+
+Resultado na RAIS 2025 (03/12/2026), os 10 primeiros e a referência:
+
+| # | Modelo | R² (log do salário/hora) | RMSE (log) | Erro em % do salário/hora | Tempo (s) |
+|---:|---|---:|---:|---:|---:|
+| 1 | HistGradientBoostingRegressor | 0,667 | 0,487 | 40,8% | 0,4 |
+| 2 | GradientBoostingRegressor | 0,655 | 0,496 | 41,5% | 2,5 |
+| 3 | RandomForestRegressor | 0,653 | 0,497 | 41,6% | 9,2 |
+| 4 | ExtraTreesRegressor | 0,648 | 0,500 | 42,1% | 5,8 |
+| 5 | MLPRegressor | 0,646 | 0,502 | 43,1% | 2,5 |
+| 6 | BaggingRegressor | 0,620 | 0,520 | 44,5% | 0,9 |
+| 7 | LinearRegression | 0,604 | 0,531 | 46,1% | 0,0 |
+| 8 | Ridge (e outros lineares) | 0,604 | 0,531 | 46,1% | 0,0 |
+| 22 | KNeighborsRegressor | 0,578 | 0,548 | 47,8% | 0,3 |
+| 29 | DecisionTreeRegressor | 0,309 | 0,702 | 63,3% | 0,2 |
+| 33 | DummyRegressor (sempre a média) | 0,000 | 0,844 | 81,5% | 0,0 |
+
+Os quatro primeiros são conjuntos de árvores, que captam sozinhos as interações (a mesma CBO paga diferente em cada UF); os modelos lineares ficam cerca de 6 pontos de R² atrás. O HistGradientBoosting foi o melhor e o mais rápido do topo, o que pesa no treino com 1,7 milhão de vínculos. Lasso, LassoLars e ElasticNet empataram com o DummyRegressor só por causa da regularização padrão, forte demais, que zera todas as variáveis. A tabela completa fica no MLflow, na execução `comparacao-lazypredict` (aba Artifacts).
+
+## Modelo quantílico e calibração (#52)
+
+- **Modelo:** um `HistGradientBoostingRegressor` do scikit-learn com perda quantílica para cada quantil (P10, P25, P50, P75 e P90), no log do salário por hora, com parada antecipada (10% do treino separados internamente). Variáveis: CBO, UF, divisão da CNAE, sexo e raça (categóricas), escolaridade, experiência potencial, tempo de emprego e porte do estabelecimento (numéricas). Hiperparâmetros na seção `[modelo]` de `config/modelo_salarial.toml`. Substitui o LightGBM da spec, que no macOS precisa do `libomp` (ver ADR-015).
+- **CBO com 271 categorias:** o HistGradientBoosting aceita até 255. As 254 mais frequentes no treino ficam e as demais viram `outras`.
+- **Quantis sem cruzar:** cada linha é ordenada (rearranjo de Chernozhukov, Fernández-Val e Galichon, 2010).
+- **Calibração conformal (CQR) por sexo × raça:** no conjunto de calibração (10%), a margem de cada faixa é o quantil dos escores `max(baixo − y, y − alto)`, corrigido para amostra finita. Grupo com menos de 500 vínculos na calibração usa a margem do sexo, e sexo pequeno usa a geral. As margens ficam no MLflow (`margens_conformal.json`).
+- **Avaliação factual:** no teste, com o sexo e a raça reais de cada vínculo. O P50 volta para reais por mês com a jornada do vínculo e é comparado com o mesmo baseline da #51, no mesmo teste.
+- **Critério de go:** MAE pelo menos 15% menor que o do baseline e cobertura da faixa de 80% de pelo menos 79,5%. A folga de 0,5 p.p. existe porque o conformal garante 80% em média: só o sorteio do teste faz a cobertura variar em torno disso.
+
+### Resultados (03/12/2026, RAIS 2025, treino completo)
+
+| | Modelo (P50) | Baseline (#51) |
+|---|---:|---:|
+| MAE | **R$ 2.516,21** | R$ 3.606,59 |
+| MAPE | 36,2% | 59,0% |
+| R² em log | 0,725 | 0,428 |
+
+- **Ganho sobre o baseline: 30,2%** (mínimo 15%).
+- **Cobertura da faixa de 80%: 79,8%** (mínimo 79,5%; sem a calibração, 78,6%). **Faixa de 50%: 50,0%.**
+- **Sem a jornada da usuária** (jornada típica da CBO × UF): MAE de R$ 2.522,54, quase igual. A `estimar_faixa` não precisa exigir a jornada.
+- **Veredito: GO.** Treino em cerca de 5 minutos num Mac do laboratório.
+
+**Por sexo × raça** (no teste; tabela `metricas_por_grupo.md` no MLflow):
+
+| Grupo | n (teste) | MAE | Erro em % do salário | Cobertura da faixa de 80% |
+|---|---:|---:|---:|---:|
+| feminino × amarela | 1.714 | R$ 3.498,68 | 34,7% | 79,8% |
+| feminino × branca | 54.703 | R$ 2.716,22 | 36,6% | 79,8% |
+| feminino × indígena | 170 | R$ 2.730,64 | 42,7% | 75,3% |
+| feminino × não identificada | 1.124 | R$ 2.292,43 | 34,0% | 78,9% |
+| feminino × parda | 28.561 | R$ 1.821,89 | 34,4% | 79,8% |
+| feminino × preta | 5.440 | R$ 1.940,83 | 35,8% | 79,9% |
+| masculino × amarela | 5.202 | R$ 3.617,02 | 37,6% | 78,6% |
+| masculino × branca | 219.305 | R$ 2.943,33 | 37,4% | 79,8% |
+| masculino × indígena | 886 | R$ 2.573,57 | 41,2% | 77,8% |
+| masculino × não identificada | 5.972 | R$ 2.493,63 | 36,1% | 81,0% |
+| masculino × parda | 144.948 | R$ 1.991,15 | 34,8% | 79,8% |
+| masculino × preta | 27.028 | R$ 2.047,89 | 34,8% | 80,3% |
+
+- **O erro caiu mais para quem o baseline mais errava:** mulheres pretas de 72,2% para 35,8% e pardas de 70,7% para 34,4% (no baseline, homens ficavam entre 52% e 59%). Com sexo e raça no treino, o modelo deixa de superestimar o salário delas.
+- **Diferença de MAPE entre grupos (insumo da #5):** 8,7 p.p. entre o pior (mulheres indígenas, 42,7%) e o melhor (mulheres de raça não identificada, 34,0%), contra cerca de 20 p.p. no baseline. Sem as mulheres indígenas, que têm só 170 vínculos no teste, a diferença é de 3,6 p.p., dentro da meta de 5 p.p.
+- **Cobertura nos grupos pequenos:** nos grupos grandes, a faixa de 80% acerta entre 79,8% e 80,3%. Nos pequenos fica abaixo (mulheres indígenas 75,3%, homens indígenas 77,8%), porque com menos de 500 vínculos na calibração eles usam a margem do sexo. É o caso que a [#56](https://github.com/ArtemisHubApp/artemishub_agents/issues/56) (BatchGCP) vai tratar.
+
+## Como rodar
+
+```bash
+uv run dvc pull data/processed/rais_stem_2025_brasil.parquet.dvc   # precisa das chaves de leitura do DagsHub
+uv sync --dev --group ml
+uv run python -m src.modelo_salarial baseline
+uv run python -m src.modelo_salarial comparar --saida comparacao_modelos.md
+uv run python -m src.modelo_salarial treinar          # --amostra-treino 200000 para um ensaio rápido
+uv run mlflow ui --backend-store-uri sqlite:///mlflow.db
+```
+
+## Riscos para a #5
+
+A jornada falta mais para mulheres (5,22%) do que para homens (4,63%), e os vínculos sem jornada são outro perfil: mais gestão, salário mediano bem maior e quase sem diferença por sexo. Tirá-los aumentaria a diferença medida; por isso a jornada é imputada, e o MLflow registra as métricas com e sem esses vínculos. Tabela completa por sexo × raça na seção "Riscos para a #5" da [spec](superpowers/specs/2026-11-22-modelo-faixa-salarial-design.md).
