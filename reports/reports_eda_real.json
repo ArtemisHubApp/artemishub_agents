@@ -12,8 +12,8 @@
     "min": 455.4,
     "max": 226336.62,
     "iqr": 7145.75,
-    "assimetria": 4.14,
-    "curtose": 37.05
+    "assimetria": 4.1,
+    "curtose": 34.87
   },
   "outliers": {
     "limite_superior_iqr": 20691.15,
@@ -548,10 +548,11 @@
     "gap_total_log": 0.1609,
     "gap_bruto_pct_equivalente": 17.45,
     "parcela_explicada_dotacoes_pct": 28.61,
-    "parcela_inexplicada_discriminacao_pct": 71.39,
-    "gap_salario_liquido_discriminacao_pct": 12.17,
+    "parcela_nao_explicada_pct": 71.39,
+    "gap_salario_liquido_nao_explicado_pct": 12.17,
     "r2_modelo_masculino": 0.2711,
-    "r2_modelo_feminino": 0.2989
+    "r2_modelo_feminino": 0.2989,
+    "nota_interpretacao": "Parcela não explicada (compatível com discriminação, mas não só; inclui variáveis omitidas como experiência real, fluência em idiomas e negociação)."
   },
   "proposta_meta_r2": {
     "r2_baseline_linear": 0.4327,

@@ -9,7 +9,12 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from src.calcular_metricas_parquet import calcular_metricas_dataframe, processar_parquet
+from src.calcular_metricas_parquet import (
+    calcular_meta_r2,
+    calcular_metricas_dataframe,
+    calcular_oaxaca_blinder,
+    processar_parquet,
+)
 from src.eda_rais import calcular_gap_salarial, calcular_percentil, estatisticas_descritivas
 
 
@@ -55,6 +60,9 @@ def test_calcular_gap_salarial_amostra_confiavel() -> None:
 
 def _dataframe_sintetico() -> pd.DataFrame:
     linhas = []
+    areas = ("computacao", "engenharia")
+    ufs = ("SP", "RJ")
+    racas = ("branca", "parda")
     for i in range(12):
         linhas.append(
             {
@@ -62,13 +70,13 @@ def _dataframe_sintetico() -> pd.DataFrame:
                 "remuneracao_media_sm": 5.3,
                 "sexo": "masculino",
                 "nivel": "superior",
-                "stem_area": "computacao",
-                "raca_cor": "branca",
+                "stem_area": areas[i % 2],
+                "raca_cor": racas[i % 2],
                 "cbo_familia": "2124",
-                "uf": "SP",
+                "uf": ufs[(i // 2) % 2],
                 "tempo_emprego_meses": 24.0 + i,
                 "idade": 30 + (i % 5),
-                "horas_contratuais": 40,
+                "horas_contratuais": 36 + (i % 3) * 4,
                 "escolaridade": "superior_completo",
             }
         )
@@ -79,17 +87,36 @@ def _dataframe_sintetico() -> pd.DataFrame:
                 "remuneracao_media_sm": 4.0,
                 "sexo": "feminino",
                 "nivel": "superior",
-                "stem_area": "computacao",
-                "raca_cor": "parda",
+                "stem_area": areas[i % 2],
+                "raca_cor": racas[(i + 1) % 2],
                 "cbo_familia": "2124",
-                "uf": "SP",
+                "uf": ufs[(i // 2) % 2],
                 "tempo_emprego_meses": 20.0 + i,
                 "idade": 29 + (i % 5),
-                "horas_contratuais": 40,
+                "horas_contratuais": 36 + (i % 3) * 4,
                 "escolaridade": "superior_completo",
             }
         )
     return pd.DataFrame(linhas)
+
+
+def test_calcular_oaxaca_blinder_e_meta_r2_sem_erro() -> None:
+    df = _dataframe_sintetico()
+
+    oaxaca = calcular_oaxaca_blinder(df)
+    assert "error" not in oaxaca
+    assert oaxaca["n_amostra"] == 24
+    assert isinstance(oaxaca["parcela_explicada_dotacoes_pct"], float)
+    assert isinstance(oaxaca["parcela_nao_explicada_pct"], float)
+    assert isinstance(oaxaca["gap_salario_liquido_nao_explicado_pct"], float)
+    assert isinstance(oaxaca["r2_modelo_masculino"], float)
+    assert isinstance(oaxaca["r2_modelo_feminino"], float)
+    assert "nota_interpretacao" in oaxaca
+
+    meta_r2 = calcular_meta_r2(df)
+    assert "error" not in meta_r2
+    assert isinstance(meta_r2["r2_baseline_linear"], float)
+    assert isinstance(meta_r2["r2_gradient_boosting"], float)
 
 
 def test_calcular_metricas_dataframe_sintetico() -> None:
@@ -103,7 +130,9 @@ def test_calcular_metricas_dataframe_sintetico() -> None:
     assert metricas["nivel"]["superior"]["total"] == 24
     assert "cbo_uf_sexo" in metricas["small_cells"]
     assert "oaxaca_blinder_superior" in metricas
+    assert "error" not in metricas["oaxaca_blinder_superior"]
     assert "proposta_meta_r2" in metricas
+    assert "error" not in metricas["proposta_meta_r2"]
 
 
 def test_processar_parquet_sintetico(tmp_path) -> None:
