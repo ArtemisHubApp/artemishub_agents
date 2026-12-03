@@ -107,7 +107,7 @@ Pergunta atual, até 3 perguntas anteriores **da usuária** (não as respostas d
 
 Quando `salario` e falta o cargo (e, conforme decisão de produto, a UF): resposta fixa em código, sem LLM de redação, `aprovada` verdadeiro e nenhuma fonte ou número da RAIS. O texto exato é decisão de produto, a validar com a Amanda. Para entender a resposta seguinte, a lembrança ganha o campo opcional `pergunta_pendente` (`cargo`, `uf` ou `cargo_uf`). Ela também ganha `salario_informado` (opcional, vindo da #85): o orquestrador usa o valor lembrado quando a pergunta não traz salário, e a pergunta de cargo e UF não pede o que já se sabe.
 
-Contrato: campo opcional novo em `lembranca` no schema `responder.v1` (compatível), com teste de contrato nos dois lados; o backend precisa guardá-lo e devolvê-lo (a verificar no repo do backend).
+Contrato: campos opcionais novos em `lembranca` no schema `responder.v1`, com teste de contrato nos dois lados. **Não é compatível com o backend atual:** o `_Lembranca` dele usa `extra="forbid"` na resposta dos agents. Por isso a API só emite os campos novos com `ARTEMIS_LEMBRANCA_ESTENDIDA` ligada (padrão desligada, criada na #85); o backend precisa aceitá-los, guardá-los e devolvê-los antes de a variável ser ligada.
 
 ### Gancho da negociação
 

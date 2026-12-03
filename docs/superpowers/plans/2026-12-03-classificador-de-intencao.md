@@ -113,7 +113,7 @@ Fluxo: `START → guardrail → classificar → orquestrador → (pesquisa ∥ a
 - Testar: `tests/agentes/test_api_responder.py`, `tests/agentes/test_memoria.py`
 
 **Interfaces:**
-- Consome: `Destino`, `Estado.destino`. Produz: pedido e resposta com `lembranca.pergunta_pendente` (opcional, compatível com o backend atual).
+- Consome: `Destino`, `Estado.destino`. Produz: pedido e resposta com `lembranca.pergunta_pendente` (opcional). Não é compatível com o backend atual (`extra="forbid"` na resposta): a API só emite os campos novos com `ARTEMIS_LEMBRANCA_ESTENDIDA` ligada, criada na #85.
 
 - [ ] **Passo 1:** testes `test_schema_aceita_lembranca_sem_pergunta_pendente`, `test_schema_aceita_pergunta_pendente_valida`, `test_schema_recusa_pergunta_pendente_desconhecida`, `test_pedido_aceita_pergunta_pendente`, `test_perguntar_grava_pergunta_pendente_na_lembranca_sem_salario`, `test_marcador_curriculo_roda_analise_na_api` (o grafo termina com `destino == "curriculo"` e a API chama `analisar_curriculo`; o texto do currículo não aparece no estado), `test_curriculo_nao_chega_ao_classificador`, `test_historico_vira_perguntas_anteriores_da_usuaria`.
 - [ ] **Passo 2:** rodar e ver falhar.
