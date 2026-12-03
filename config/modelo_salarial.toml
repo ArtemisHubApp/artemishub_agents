@@ -1,0 +1,15 @@
+# Configuração do modelo de faixa salarial (#4). Spec: docs/superpowers/specs/2026-11-22-modelo-faixa-salarial-design.md
+
+[preparo]
+horas_minimas = 10   # jornada semanal abaixo disso sai do treino e do teste (gera salário por hora absurdo)
+n_minimo = 30        # vínculos mínimos para usar um recorte (o mesmo N_MINIMO de src/salarios.py)
+
+[divisao]
+treino = 0.7
+calibracao = 0.1
+teste = 0.2
+semente = 42
+
+[mlflow]
+experimento = "modelo-faixa-salarial"
+uri_padrao = "sqlite:///mlflow.db"
