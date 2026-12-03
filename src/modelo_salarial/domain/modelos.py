@@ -8,6 +8,9 @@ from dataclasses import dataclass
 SEMANAS_POR_MES = 52 / 12
 """Semanas num mês médio: converte jornada semanal em horas por mês."""
 
+IDADE_DE_ENTRADA_NA_ESCOLA = 6
+"""Na experiência potencial de Mincer (1974): idade − anos de estudo − 6."""
+
 
 @dataclass(frozen=True)
 class ConfiguracaoPreparo:

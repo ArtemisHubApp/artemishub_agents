@@ -1,7 +1,16 @@
+import math
+
 import pandas as pd
 import pytest
 
-from src.modelo_salarial.application.preparo import dividir, filtrar_jornada_curta
+from src.modelo_salarial.application.mediana import MedianaPorRecorte
+from src.modelo_salarial.application.preparo import (
+    derivar_variaveis,
+    dividir,
+    filtrar_jornada_curta,
+    imputar_jornada,
+    preparar,
+)
 from src.modelo_salarial.domain.modelos import ConfiguracaoPreparo
 
 
@@ -44,3 +53,83 @@ def test_semente_diferente_muda_a_divisao():
 def test_proporcoes_que_nao_somam_1_geram_erro():
     with pytest.raises(ValueError):
         ConfiguracaoPreparo(10, 30, 0.7, 0.2, 0.2, semente=42)
+
+
+# --- Tarefa 3: jornada imputada e variáveis derivadas ---
+
+ANOS = {1: 0, 2: 2, 3: 5, 4: 7, 5: 9, 6: 10, 7: 12, 8: 14, 9: 16, 10: 18, 11: 22}
+
+
+def vinculo(**campos) -> dict:
+    base = {
+        "cbo": "212405", "uf": "DF", "escolaridade_codigo": 9, "idade": 30, "tempo_emprego_meses": 24,
+        "cnae_classe": "62015", "tamanho_estabelecimento": "05", "horas_contratuais": 40.0,
+        "remuneracao_media": 5000.0, "sexo": "feminino", "raca_cor": "parda",
+    }
+    return base | campos
+
+
+def test_imputa_jornada_ausente_e_marca():
+    treino = pd.DataFrame([vinculo(horas_contratuais=40.0)] * 30)
+    jornada = MedianaPorRecorte.ajustar(treino, "horas_contratuais", n_minimo=30)
+    dados = pd.DataFrame([vinculo(horas_contratuais=None), vinculo(horas_contratuais=44.0)])
+    imputados = imputar_jornada(dados, jornada)
+    assert imputados["horas_contratuais"].tolist() == [40.0, 44.0]
+    assert imputados["jornada_imputada"].tolist() == [True, False]
+
+
+def test_cbo_sem_nenhuma_jornada_no_treino_usa_mediana_geral():
+    treino = pd.DataFrame([vinculo(horas_contratuais=36.0)] * 30 + [vinculo(cbo="214205", horas_contratuais=None)] * 30)
+    jornada = MedianaPorRecorte.ajustar(treino, "horas_contratuais", n_minimo=30)
+    imputados = imputar_jornada(pd.DataFrame([vinculo(cbo="214205", horas_contratuais=None)]), jornada)
+    assert imputados["horas_contratuais"].tolist() == [36.0]
+
+
+def test_salario_hora_usa_52_semanas_por_12_meses():
+    derivados = derivar_variaveis(pd.DataFrame([vinculo(remuneracao_media=4333.33, horas_contratuais=40.0)]), ANOS)
+    assert derivados["salario_hora"].iloc[0] == pytest.approx(25.0, rel=1e-3)
+    assert derivados["ln_salario_hora"].iloc[0] == pytest.approx(math.log(25.0), rel=1e-3)
+
+
+def test_experiencia_potencial_mincer():
+    dados = pd.DataFrame([vinculo(idade=30, escolaridade_codigo=9), vinculo(idade=15, escolaridade_codigo=6)])
+    assert derivar_variaveis(dados, ANOS)["experiencia_potencial"].tolist() == [8, 0]
+
+
+def test_escolaridade_que_vem_como_float_funciona():
+    dados = pd.DataFrame([vinculo(idade=30, escolaridade_codigo=9.0)])
+    assert derivar_variaveis(dados, ANOS)["experiencia_potencial"].tolist() == [8]
+
+
+def test_escolaridade_desconhecida_gera_erro():
+    with pytest.raises(ValueError, match="12"):
+        derivar_variaveis(pd.DataFrame([vinculo(escolaridade_codigo=12)]), ANOS)
+
+
+def test_jornada_ausente_na_derivacao_gera_erro():
+    with pytest.raises(ValueError, match="horas_contratuais"):
+        derivar_variaveis(pd.DataFrame([vinculo(horas_contratuais=None)]), ANOS)
+
+
+def test_cnae_divisao_sao_os_dois_primeiros_digitos():
+    assert derivar_variaveis(pd.DataFrame([vinculo(cnae_classe="62015")]), ANOS)["cnae_divisao"].tolist() == ["62"]
+
+
+def test_preparar_ajusta_jornada_so_no_treino():
+    cfg = config()
+    dados = pd.DataFrame([vinculo() for _ in range(200)])
+    teste_idx = dividir(dados, cfg).teste.index
+    dados.loc[:, "horas_contratuais"] = 40.0
+    dados.loc[teste_idx, "horas_contratuais"] = 20.0
+    linha_sem_jornada = teste_idx[0]
+    dados.loc[linha_sem_jornada, "horas_contratuais"] = None
+    divisao = preparar(dados, ANOS, cfg)
+    assert divisao.teste.loc[linha_sem_jornada, "horas_contratuais"] == 40.0  # mediana do treino, não do teste
+    assert bool(divisao.teste.loc[linha_sem_jornada, "jornada_imputada"]) is True
+
+
+def test_preparar_tira_jornada_curta_antes_de_dividir():
+    dados = pd.DataFrame([vinculo() for _ in range(99)] + [vinculo(horas_contratuais=5.0)])
+    divisao = preparar(dados, ANOS, config())
+    total = len(divisao.treino) + len(divisao.calibracao) + len(divisao.teste)
+    assert total == 99
