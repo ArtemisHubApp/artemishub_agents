@@ -232,6 +232,8 @@ def test_sem_llm_nao_insiste():
     "Quais competências faltam para ganhar mais?",
     "quais pontos fortes e o que melhorar pra ganhar mais?",
     "quais sao meus pontos fortes?",
+    "o que melhorar no meu CV pra ganhar mais?",
+    "eu preciso desenvolver quais competencias pra ganhar mais?",
     "quais habilidades eu preciso desenvolver pra ganhar um salario melhor?",
 ])
 def test_competencias_com_salario_pedem_analise(pergunta):
@@ -249,6 +251,9 @@ def test_competencias_com_salario_pedem_analise(pergunta):
     "A lei garante igualdade salarial entre quem tem as mesmas competências na minha função?",
     "Quanto ganha uma analista de dados com minhas habilidades em SP?",
     "quanto ganha uma analista de dados com minhas habilidades em sp?",
+    "Preciso saber quanto ganha uma desenvolvedora com minhas habilidades em SP",
+    "Quero desenvolver minhas competências em dados, quanto ganha uma cientista de dados em SP?",
+    "quero desenvolver minhas competencias em dados, quanto ganha uma cientista de dados em sp?",
 ])
 def test_salario_e_direitos_puros_nao_pedem_analise(pergunta):
     assert not pede_analise(pergunta)

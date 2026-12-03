@@ -77,7 +77,7 @@ def _observado(estado: dict[str, Any]) -> dict[str, Any]:
         saida["intencao"] = (intencao.salario, intencao.direitos)
     if parametros is not None:
         saida["cbo_familia"] = parametros.cbo_familia
-        saida["uf"] = dados["uf_usada"] if dados and dados.get("suficiente") else parametros.uf
+        saida["uf"] = dados["uf_usada"] if dados and dados.get("suficiente") else None
     return saida
 
 

@@ -74,3 +74,17 @@ def test_modo_regras_nos_casos_da_amanda():
     # a09 (negociação) só o LLM reconhece: é o "antes" que a avaliação com LLM deve melhorar
     assert [falha["id"] for falha in relatorio["falhas"]] == ["a09"]
     assert relatorio["total"] == len(casos)
+
+
+def test_uf_observada_segue_a_definicao_do_golden_runner():
+    from types import SimpleNamespace
+
+    parametros = SimpleNamespace(cbo_familia="2124", uf="SP")
+    intencao = SimpleNamespace(salario=True, direitos=False)
+    base = {"intencao": intencao, "parametros": parametros}
+    suficiente = {**base, "dados_salariais": {"uf_usada": "BR", "suficiente": True}}
+    insuficiente = {**base, "dados_salariais": {"uf_usada": "SP", "suficiente": False}}
+    sem_dados = {**base, "dados_salariais": None}
+    assert medir._observado(suficiente)["uf"] == "BR"
+    assert medir._observado(insuficiente)["uf"] is None
+    assert medir._observado(sem_dados)["uf"] is None

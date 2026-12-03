@@ -15,6 +15,10 @@ anteriores montam a lembrança), `esperado` (`intencao`, `cbo_familia`, `uf_usad
 O grafo roda inteiro, sem o RAG (busca vazia), com a RAIS real e o redator padrão. A saída traz o acerto por campo e
 os ids que falharam com esperado e obtido; nunca o texto das perguntas.
 
+A `uf` observada segue a definição do runner do golden set (agents#63): é a `uf_usada` dos dados da RAIS só quando
+eles são suficientes; senão, nula. A comparação diária com o runner do #63 usa a mesma definição. A `acao`
+(`abster` ou `bloquear`) do golden set não é pontuada por este script.
+
 ## Modos
 
 - `regras`: sem classificador; é o "antes". Sem rede e sem chaves.

@@ -121,3 +121,21 @@ def test_ambiente_sem_chaves_ou_desligada_devolve_none(monkeypatch):
         monkeypatch.setenv(chave, "teste")
     assert classificador_de_ambiente("desligada") is None
     assert NOME_PROMPT == "artemis/intencao"
+
+
+def test_classificador_de_ambiente_usa_timeout_8_e_sem_repeticao(monkeypatch):
+    import langchain_openai
+
+    capturado = {}
+
+    class ChatFalso:
+        def __init__(self, **kwargs):
+            capturado.update(kwargs)
+
+    monkeypatch.setattr(langchain_openai, "ChatOpenAI", ChatFalso)
+    monkeypatch.setattr("langfuse.get_client", lambda: object())
+    for chave, valor in (("LLM_API_KEY", "chave-falsa"), ("LLM_MODEL", "modelo-falso"),
+                         ("LANGFUSE_PUBLIC_KEY", "pk-falsa"), ("LANGFUSE_SECRET_KEY", "sk-falsa")):
+        monkeypatch.setenv(chave, valor)
+    assert classificador_de_ambiente("ligada") is not None
+    assert capturado["timeout"] == 8 and capturado["max_retries"] == 0

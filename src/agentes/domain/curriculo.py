@@ -29,7 +29,7 @@ _SOBRE_O_PERFIL = re.compile(
 )
 # O que falta, o que melhorar, o que eu preciso: com isso, falar do perfil é pedir a análise mesmo citando salário.
 _LACUNA_OU_MELHORIA = re.compile(
-    r"\b(falta|faltam|faltando|melhor(?:ar|ia|ias|es)|desenvolver|preciso)\b", re.IGNORECASE)
+    r"\b(falta|faltam|faltando|melhor(?:ar|ia|ias|es)|preciso\s+(?:desenvolver|melhorar|aprender))\b", re.IGNORECASE)
 # Link, marcação de link, valor ou percentual em texto livre: não vieram de dado conferido.
 _NAO_CONFERIVEL = re.compile(r"https?://|www\.|\]\(|R\$|\d\s?%|\breais\b", re.IGNORECASE)
 
