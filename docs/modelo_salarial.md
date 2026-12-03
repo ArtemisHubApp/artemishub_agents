@@ -29,14 +29,27 @@ As métricas saem no geral, sem os vínculos de jornada imputada e por sexo × r
 
 ### Resultados
 
-<!-- Preencher com a saída de `uv run python -m src.modelo_salarial baseline` no parquet real. -->
+Rodado em 03/12/2026 no parquet real (md5 `9736758f3a0d4570a6547666df680861`), com 495.053 vínculos no teste:
 
-| Execução | MAE | MAPE | R² em log | n (teste) |
-|---|---:|---:|---:|---:|
-| `baseline-mediana-cbo-uf` | _a preencher_ | | | |
-| `baseline-mediana-hora` | _a preencher_ | | | |
+| Execução | MAE | MAPE | R² em log |
+|---|---:|---:|---:|
+| `baseline-mediana-cbo-uf` | R$ 3.606,59 | 59,0% | 0,428 |
+| `baseline-mediana-hora` | R$ 3.632,30 | 57,9% | 0,429 |
 
-Meta do go na #52: MAE do modelo ≤ _a preencher_. Rodado em _data_, dados com md5 `9736758f3a0d4570a6547666df680861`.
+**Meta do go na #52:** MAE do modelo ≤ **R$ 3.065,60** (15% abaixo do `baseline-mediana-cbo-uf`). Sem os vínculos de jornada imputada, o MAE do baseline mensal é R$ 3.494,33 e a MAPE, 58,9%.
+
+**MAPE do `baseline-mediana-cbo-uf` por sexo × raça.** O MAE em reais cresce com o salário, então a comparação entre grupos usa a MAPE (erro em % do salário):
+
+| Raça/cor | Mulheres | Homens |
+|---|---:|---:|
+| Preta | 72,2% | 56,9% |
+| Parda | 70,7% | 57,1% |
+| Indígena | 65,0% | 52,4% |
+| Branca | 64,1% | 57,6% |
+| Amarela | 53,8% | 52,6% |
+| Não identificada | 54,4% | 59,2% |
+
+A mediana da CBO × UF mistura todo mundo e é puxada pelos homens, que são a maioria. Por isso o baseline superestima o salário de mulheres, principalmente pretas e pardas, e erra mais para elas. A distância entre o grupo com mais erro (mulheres pretas) e o com menos (homens indígenas) é de cerca de **20 p.p.**, contra a meta de no máximo 5 p.p. da #5. É a desigualdade que a abordagem de Oaxaca-Blinder da #52 precisa separar do efeito do perfil.
 
 ## Como rodar
 
