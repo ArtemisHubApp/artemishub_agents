@@ -27,6 +27,9 @@ _SOBRE_O_PERFIL = re.compile(
     r"\b(compet[êe]ncias?|habilidades?|pontos?\s+fortes?|meu\s+perfil|lacunas?|minhas?\s+experi[êe]ncias?)\b",
     re.IGNORECASE,
 )
+# O que falta, o que melhorar, o que eu preciso: com isso, falar do perfil é pedir a análise mesmo citando salário.
+_LACUNA_OU_MELHORIA = re.compile(
+    r"\b(falta|faltam|faltando|melhor(?:ar|ia|ias|es)|desenvolver|preciso|meu|minha|meus|minhas)\b", re.IGNORECASE)
 # Link, marcação de link, valor ou percentual em texto livre: não vieram de dado conferido.
 _NAO_CONFERIVEL = re.compile(r"https?://|www\.|\]\(|R\$|\d\s?%|\breais\b", re.IGNORECASE)
 
@@ -47,10 +50,16 @@ class Analise:
 
 
 def pede_analise(pergunta: str) -> bool:
-    """Cita o currículo, ou fala do perfil sem ser uma pergunta de salário ou de direitos."""
+    """Cita o currículo, ou fala do perfil sem ser pergunta de salário ou de direitos.
+
+    Pergunta de salário que pede o que falta ou melhorar no perfil ("o que falta de competências para ganhar
+    mais?") também vale; salário puro e direitos continuam fora.
+    """
     if _CITA_CURRICULO.search(pergunta):
         return True
-    return bool(_SOBRE_O_PERFIL.search(pergunta)) and interpretar(pergunta).fora_de_escopo
+    if not _SOBRE_O_PERFIL.search(pergunta):
+        return False
+    return interpretar(pergunta).fora_de_escopo or bool(_LACUNA_OU_MELHORIA.search(pergunta))
 
 
 def _limpo(texto: object, maximo: int) -> str:

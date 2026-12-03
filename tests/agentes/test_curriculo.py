@@ -146,13 +146,13 @@ def test_pergunta_com_injecao_e_bloqueada_antes_do_analista():
 def test_nada_do_curriculo_vai_para_o_rastreio_nem_para_o_log(caplog):
     rastreio = RastreioQueGuarda()
     with caplog.at_level(logging.DEBUG):
-        corpo = enviar(montar(AnalistaFake(), rastreio)[0], "Analise meu currículo, sou a Fulana",
+        corpo = enviar(montar(AnalistaFake(), rastreio)[0], "Analise meu currículo",
                        objetivo="objetivo-xyz")
     assert corpo["trace_id"] is None
     registrado = str(rastreio.tudo) + "\n".join(r.getMessage() for r in caplog.records)
-    for proibido in ("Power BI", "UnB", "objetivo-xyz", "Fulana", "painéis"):
+    for proibido in ("Power BI", "UnB", "objetivo-xyz", "painéis"):
         assert proibido not in registrado
-    assert rastreio.tudo[0][0] == "analisar-curriculo"
+    assert rastreio.tudo[-1][0] == "analisar-curriculo"  # antes dele, o guardrail do grafo vê só a pergunta
 
 
 class _Prompt:
@@ -225,3 +225,22 @@ def test_sem_llm_nao_insiste():
     analista = AnalistaFake(erro=AnaliseIndisponivel("x"))
     enviar(montar(analista)[0], "Analise meu currículo")
     assert len(analista.pedidos) == 1
+
+
+@pytest.mark.parametrize("pergunta", [
+    "o que falta de competencias pra eu ganhar mais que ganho atualmente?",
+    "Quais competências faltam para ganhar mais?",
+    "quais pontos fortes e o que melhorar pra ganhar mais?",
+    "quais habilidades eu preciso desenvolver pra ganhar um salario melhor?",
+])
+def test_competencias_com_salario_pedem_analise(pergunta):
+    assert pede_analise(pergunta)
+
+
+@pytest.mark.parametrize("pergunta", [
+    "Quanto ganha uma analista de sistemas no DF?",
+    "Quanto ganha uma analista com boas competências?",
+    "Posso receber menos que um colega na mesma função?",
+])
+def test_salario_e_direitos_puros_nao_pedem_analise(pergunta):
+    assert not pede_analise(pergunta)

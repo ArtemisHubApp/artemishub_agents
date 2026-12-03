@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import os
 import subprocess
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from typing import Any
 
@@ -120,7 +120,8 @@ class LangfuseRastreador:
 
 def _responder_no_trace(rastreador: LangfuseRastreador, grafo: Any, pergunta: str, contexto: Contexto,
                         sessao: str | None, lembranca: Lembranca | None,
-                        usuaria_ref: str | None) -> tuple[Estado, str]:
+                        usuaria_ref: str | None, historico: Sequence[str] = (),
+                        tem_curriculo: bool = False) -> tuple[Estado, str]:
     """Roda o grafo dentro de um trace `responder-pergunta` e devolve o estado final e o id do trace."""
     from langfuse import propagate_attributes
     from langfuse.langchain import CallbackHandler
@@ -129,7 +130,7 @@ def _responder_no_trace(rastreador: LangfuseRastreador, grafo: Any, pergunta: st
     with cliente.start_as_current_observation(name=NOME_TRACE, as_type="agent", input=pergunta) as raiz:
         with propagate_attributes(**atributos_do_trace(contexto, sessao, usuaria_ref)):
             estado = responder(grafo, pergunta, {"callbacks": [CallbackHandler()], "run_name": "fluxo-multiagente"},
-                               sessao=sessao, lembranca=lembranca)
+                               sessao=sessao, lembranca=lembranca, historico=historico, tem_curriculo=tem_curriculo)
         raiz.update(output=estado["resposta_final"], metadata=metadata_do_resultado(estado))
         for nome, valor, tipo in scores_do_resultado(estado):
             raiz.score_trace(name=nome, value=valor, data_type=tipo)
@@ -155,11 +156,14 @@ def rastrear_pergunta(rastreador: LangfuseRastreador | RastreadorNulo, grafo: An
 
 def rastrear_para_api(rastreador: LangfuseRastreador | RastreadorNulo, grafo: Any, pergunta: str,
                       contexto: Contexto, *, sessao: str, lembranca: Lembranca | None,
-                      usuaria_ref: str | None) -> tuple[Estado, str | None]:
+                      usuaria_ref: str | None, historico: Sequence[str] = (),
+                      tem_curriculo: bool = False) -> tuple[Estado, str | None]:
     """Para a API: devolve o id do trace. Não faz flush nem busca o link, que custariam rede a cada pedido."""
     if not isinstance(rastreador, LangfuseRastreador):
-        return responder(grafo, pergunta, sessao=sessao, lembranca=lembranca), None
-    return _responder_no_trace(rastreador, grafo, pergunta, contexto, sessao, lembranca, usuaria_ref)
+        return responder(grafo, pergunta, sessao=sessao, lembranca=lembranca, historico=historico,
+                         tem_curriculo=tem_curriculo), None
+    return _responder_no_trace(rastreador, grafo, pergunta, contexto, sessao, lembranca, usuaria_ref, historico,
+                               tem_curriculo)
 
 
 def criar_rastreador(aceitos: tuple[str, ...] = AMBIENTES) -> LangfuseRastreador | RastreadorNulo:
