@@ -35,6 +35,7 @@ from src.agentes.domain.destinos import (
 )
 from src.agentes.domain.guardrail import verificar_entrada
 from src.agentes.domain.intencao import (
+    cargo_dito,
     compara_pagamento,
     conceitos_da_comparacao,
     grupos_de_ocupacao,
@@ -55,6 +56,7 @@ from src.agentes.domain.resposta import (
     formatar_abstencao,
     formatar_resposta,
     mensagem_de_pergunta,
+    separar_acolhimento,
 )
 from src.agentes.domain.validacao import normalizar_citacoes, validar
 
@@ -96,6 +98,7 @@ class Estado(TypedDict, total=False):
     falha_pesquisa: str | None
     dados_salariais: DadosSalariais | None
     rascunho: str
+    acolhimento: str | None  # frase acolhedora do redator (já separada do texto citado); só código usa
     validacao: Validacao
     tentativas: int
     resposta_final: str
@@ -190,19 +193,24 @@ def construir_grafo(
             intencao = Intencao(lembranca.salario, lembranca.direitos)
             herdados.append("intenção")
         familia, nome, ocupacao = None, None, None
+        # cargo novo que a CBO não conhece: não herda a ocupação (nem o salário dela) da conversa
+        dito = bool(termo) if leitura.origem == "llm" else cargo_dito(pergunta)
+        cargo_novo_nao_achado = dito and not achadas
         if intencao.salario and achadas:
             familia, nome, ocupacao = achadas[0]["cbo_familia"], achadas[0]["cbo_familia_nome"], achadas[0]["cbo_nome"]
-        elif intencao.salario and lembranca and lembranca.cbo_familia:
+        elif intencao.salario and lembranca and lembranca.cbo_familia and not cargo_novo_nao_achado:
             familia, nome, ocupacao = lembranca.cbo_familia, lembranca.cbo_familia_nome, lembranca.ocupacao
             herdados.append("ocupação")
         if not uf and lembranca and lembranca.uf != "BR" and not intencao.fora_de_escopo:
             uf = lembranca.uf
             herdados.append("UF")
         salario = leitura.salario_informado
-        a_lembrar = salario if salario is not None else lembranca.salario_informado if lembranca else None
+        a_lembrar = (salario if salario is not None
+                     else lembranca.salario_informado if lembranca and not cargo_novo_nao_achado else None)
         # o salário lembrado só vale para a mesma ocupação (ou para a resposta ao que foi perguntado)
         mesma_ocupacao = bool(familia) and lembranca is not None and familia == lembranca.cbo_familia
-        if salario is None and lembranca and (lembranca.pergunta_pendente or mesma_ocupacao):
+        herda_salario = lembranca is not None and not cargo_novo_nao_achado
+        if salario is None and herda_salario and (lembranca.pergunta_pendente or mesma_ocupacao):
             salario = lembranca.salario_informado
         parametros = Parametros(termo, familia, nome, uf or "BR", salario, ocupacao=ocupacao)
         destino = decidir_destino(_com_intencao(leitura, intencao), tem_curriculo=estado.get("tem_curriculo", False),
@@ -213,7 +221,8 @@ def construir_grafo(
             pendente = "cargo" if uf else "cargo_uf"
             return {**base, "pergunta_pendente": pendente, "salario_a_lembrar": a_lembrar,
                     "validacao": Validacao(True),  # texto fixo: nada a validar
-                    "pergunta_ao_usuario": mensagem_de_pergunta(salario_conhecido=a_lembrar is not None),
+                    "pergunta_ao_usuario": mensagem_de_pergunta(salario_conhecido=a_lembrar is not None,
+                                                                 cargo_dito=dito),
                     "passos": [f"orquestrador: salário sem cargo reconhecido; pergunta {pendente.replace('_', ' e ')}"]}
         if destino in TEXTO_DO_DESTINO:
             return {**base, "validacao": Validacao(True), "passos": [f"orquestrador: destino {destino}"]}
@@ -282,9 +291,11 @@ def construir_grafo(
             motivo_reprovacao=validacao.motivo if validacao and not validacao.aprovado else None,
         )
         # o texto normalizado é o que a Validação confere e o que vai para a resposta
-        rascunho = normalizar_citacoes(redator.redigir(pedido, config))
+        texto, acolhimento = separar_acolhimento(redator.redigir(pedido, config))
+        rascunho = normalizar_citacoes(texto)
         tentativa = estado.get("tentativas", 0) + 1
-        return {"rascunho": rascunho, "passos": [f"analise_sintese: rascunho {tentativa} ({len(rascunho)} caracteres)"]}
+        return {"rascunho": rascunho, "acolhimento": acolhimento,
+                "passos": [f"analise_sintese: rascunho {tentativa} ({len(rascunho)} caracteres)"]}
 
     def validacao(estado: Estado) -> dict[str, Any]:
         rascunho, evidencias = estado["rascunho"], estado.get("evidencias", [])
@@ -313,7 +324,8 @@ def construir_grafo(
         elif estado.get("pergunta_ao_usuario"):
             texto = estado["pergunta_ao_usuario"]
         elif estado["validacao"].aprovado:
-            texto = formatar_resposta(estado["rascunho"], estado.get("evidencias", []), estado.get("dados_salariais"))
+            texto = formatar_resposta(estado["rascunho"], estado.get("evidencias", []), estado.get("dados_salariais"),
+                                      contexto=estado.get("intencao"), acolhimento=estado.get("acolhimento"))
         else:
             texto = formatar_abstencao(estado.get("evidencias", []), estado.get("dados_salariais"))
         return {"resposta_final": texto, "lembranca_nova": _lembrar(estado),
