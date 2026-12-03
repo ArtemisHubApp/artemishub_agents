@@ -89,6 +89,18 @@ uv run dvc pull data/processed/rais_stem_2025_brasil.parquet.dvc data/processed/
 
 Para reproduzir as tabelas agregadas de 2025, execute `uv run python -m src.salarios gerar --ano 2025`. Nunca grave credenciais em `.dvc/config` nem as versione.
 
+### Modelo salarial (baseline)
+
+Precisa do parquet da RAIS (seção acima) e do grupo de dependências `ml`, que traz o MLflow:
+
+```bash
+uv sync --dev --group ml
+uv run python -m src.modelo_salarial baseline        # mede os baselines no teste e registra no MLflow
+uv run mlflow ui --backend-store-uri sqlite:///mlflow.db   # abre os experimentos em http://127.0.0.1:5000
+```
+
+Sem `MLFLOW_TRACKING_URI` no `.env`, os experimentos ficam em `mlflow.db` e `mlruns/` locais, fora do git. Detalhes e resultados: [docs/modelo_salarial.md](docs/modelo_salarial.md).
+
 O prompt da Análise mora só no Langfuse (`artemis/analise-resposta`, label `production`), nunca no repo. Por isso o LLM só é usado com as chaves do LLM e do Langfuse; sem elas, a Análise usa um rascunho padrão (sem LLM) e não há rastreio, e a demo roda mesmo assim. Detalhes, fluxo e o que aparece no Langfuse: [docs/multiagentes.md](docs/multiagentes.md).
 
 O teste do leitor de currículo com OCR de verdade precisa do Tesseract com o português (`brew install tesseract tesseract-lang` ou `apt install tesseract-ocr tesseract-ocr-por`); sem ele, o teste é pulado.
