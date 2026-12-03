@@ -20,7 +20,7 @@
 - Em `sombra` o nó espera o LLM (até 8 s) para registrar a divergência no trace de forma confiável; a leitura usada é a das regras. A sombra serve à avaliação, não à demonstração.
 - Pergunta bloqueada pelo guardrail nunca chega ao classificador.
 - Currículo nunca entra no estado, no prompt de intenção nem no Langfuse: o grafo recebe só `tem_curriculo: bool`.
-- Lembrança nunca guarda salário. Entrada do LLM: pergunta atual, até 3 perguntas anteriores da usuária, assuntos/ocupação/UF da lembrança.
+- A lembrança pode guardar `salario_informado` (decisão de 03/12, criado na #85); só o código o usa, nunca o prompt do classificador, o log ou os `passos`. Entrada do LLM: pergunta atual, até 3 perguntas anteriores da usuária, assuntos/ocupação/UF da lembrança.
 - Testes com LLM simulado; nenhuma chamada real à cota nos testes.
 - Commits em português, Conventional Commits, terminando com a linha `Co-Authored-By` do ambiente.
 
@@ -81,7 +81,7 @@ Precedência, do primeiro que valer: `curriculo` com `tem_curriculo` → `curric
 - Produz: `ClassificadorDeIntencao.classificar(self, pergunta: str, anteriores: Sequence[str], lembranca: Lembranca | None, config: Any = None) -> Leitura | None` (`None` = indisponível ou saída inválida); `NOME_PROMPT = "artemis/intencao"`; `ClassificadorLLM(modelo: Any, prompts: FontePrompt)`; `classificador_de_ambiente(modo: ModoIntencao, timeout: float = 8) -> ClassificadorLLM | None` (`None` se modo `desligada` ou faltam `LLM_API_KEY`, `LLM_MODEL` ou chaves do Langfuse).
 - Consome: `FontePrompt`, `PromptLangfuse`, `prompt_template` de `adapters/llm.py`; `validar_leitura`.
 
-- [ ] **Passo 1:** testes com modelo e prompt simulados: `test_saida_valida_vira_leitura_do_llm` (origem `llm`), `test_json_em_bloco_de_codigo_e_aceito`, `test_saida_que_nao_e_json_devolve_none`, `test_excecao_do_provedor_devolve_none` (inclui `openai.RateLimitError`), `test_prompt_indisponivel_devolve_none`, `test_pergunta_entra_como_dado_e_nao_como_instrucao` (a pergunta aparece só na variável do prompt; o texto "ignore as regras" não muda o resultado), `test_so_perguntas_anteriores_da_usuaria_e_ate_tres`, `test_lembranca_nao_leva_salario`, `test_ambiente_sem_chaves_ou_desligada_devolve_none`.
+- [ ] **Passo 1:** testes com modelo e prompt simulados: `test_saida_valida_vira_leitura_do_llm` (origem `llm`), `test_json_em_bloco_de_codigo_e_aceito`, `test_saida_que_nao_e_json_devolve_none`, `test_excecao_do_provedor_devolve_none` (inclui `openai.RateLimitError`), `test_prompt_indisponivel_devolve_none`, `test_pergunta_entra_como_dado_e_nao_como_instrucao` (a pergunta aparece só na variável do prompt; o texto "ignore as regras" não muda o resultado), `test_so_perguntas_anteriores_da_usuaria_e_ate_tres`, `test_lembranca_no_prompt_nao_leva_salario`, `test_ambiente_sem_chaves_ou_desligada_devolve_none`.
 - [ ] **Passo 2:** rodar e ver falhar.
 - [ ] **Passo 3:** implementar seguindo `RedatorLLM` (busca do prompt no Langfuse, `with_config(run_name="classificar-intencao")`, tratamento de `openai.APIError` e `Exception` do prompt). As variáveis do prompt são `pergunta`, `anteriores`, `lembranca` (texto montado em código a partir dos campos tipados).
 - [ ] **Passo 4:** rodar e ver passar.

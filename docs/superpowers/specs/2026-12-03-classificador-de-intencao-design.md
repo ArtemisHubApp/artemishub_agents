@@ -34,7 +34,7 @@ Decisão da Amanda (01/12): a leitura de intenção é feita por um LLM. O que a
 
 - O LLM decidir o que executar, inventar ocupação ou escrever texto para a usuária.
 - Texto da usuária ou do currículo vazar para o prompt versionado, para o repo, para issue ou para PR.
-- Salário informado entrar na lembrança ou em log.
+- O salário lembrado entrar em log, nos `passos` ou no prompt do classificador (decisão de 03/12: ele pode ficar na lembrança, mas só o código o usa).
 - Pergunta bloqueada pelo guardrail chegar ao LLM.
 - A demonstração depender do LLM: sem ele, tudo segue como hoje.
 
@@ -44,7 +44,7 @@ Decisão da Amanda (01/12): a leitura de intenção é feita por um LLM. O que a
 - Modelo gratuito do Gemini (cota limitada): testes com LLM simulado; chamadas reais poucas e à mão.
 - A API responde em 60 s no total; o classificador tem limite de 8 s, sem retentativa.
 - Currículo nunca entra no estado do grafo nem no Langfuse.
-- Lembrança nunca guarda salário.
+- Lembrança pode guardar o salário informado (`salario_informado`, decisão da Amanda em 03/12, para a Artemis não perguntar de novo); fica no Postgres do backend, some com a conversa, só o código o usa e um salário na pergunta atual o substitui. Continua sem sexo, raça ou origem.
 - Chave `INTENCAO_LLM`: `desligada` (padrão), `sombra` ou `ligada`.
 
 ## Abordagens consideradas
@@ -88,7 +88,7 @@ Pydantic estrito, sem campo a mais. O LLM não escreve texto livre e não decide
 
 ### Entrada do LLM
 
-Pergunta atual, até 3 perguntas anteriores **da usuária** (não as respostas da Artemis) e os campos da lembrança (assuntos, ocupação, UF). O texto da usuária entra como dado delimitado, nunca como instrução. Nada de salário da lembrança (ela não o guarda).
+Pergunta atual, até 3 perguntas anteriores **da usuária** (não as respostas da Artemis) e os campos da lembrança (assuntos, ocupação, UF). O texto da usuária entra como dado delimitado, nunca como instrução. O salário lembrado não vai ao prompt.
 
 ### Roteamento (tabela de destinos, em código)
 
@@ -105,7 +105,7 @@ Pergunta atual, até 3 perguntas anteriores **da usuária** (não as respostas d
 
 ### Perguntar cargo e UF
 
-Quando `salario` e falta o cargo (e, conforme decisão de produto, a UF): resposta fixa em código, sem LLM de redação, `aprovada` verdadeiro e nenhuma fonte ou número da RAIS. O texto exato é decisão de produto, a validar com a Amanda. Para entender a resposta seguinte, a lembrança ganha um campo opcional `pergunta_pendente` (`cargo`, `uf` ou `cargo_uf`), sem salário.
+Quando `salario` e falta o cargo (e, conforme decisão de produto, a UF): resposta fixa em código, sem LLM de redação, `aprovada` verdadeiro e nenhuma fonte ou número da RAIS. O texto exato é decisão de produto, a validar com a Amanda. Para entender a resposta seguinte, a lembrança ganha o campo opcional `pergunta_pendente` (`cargo`, `uf` ou `cargo_uf`). Ela também ganha `salario_informado` (opcional, vindo da #85): o orquestrador usa o valor lembrado quando a pergunta não traz salário, e a pergunta de cargo e UF não pede o que já se sabe.
 
 Contrato: campo opcional novo em `lembranca` no schema `responder.v1` (compatível), com teste de contrato nos dois lados; o backend precisa guardá-lo e devolvê-lo (a verificar no repo do backend).
 
@@ -147,5 +147,4 @@ README e `AGENTS.md` do repo (a chave, o modo sombra, o nó novo), `docs/multiag
 ## Em aberto (do produto)
 
 - Texto da pergunta de cargo e UF, e se a UF é obrigatória ou cai em BR como hoje.
-- Se a pergunta também pede o salário atual (a lembrança não o guarda).
 - Texto da mensagem "negociação ainda não disponível aqui".
