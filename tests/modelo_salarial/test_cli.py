@@ -21,6 +21,9 @@ def test_cli_baseline_ponta_a_ponta(tmp_path, monkeypatch, capsys, dados_sinteti
     assert set(runs["params.versao_dados"]) == {"feedbeef"}
     saida = capsys.readouterr().out
     assert "baseline-mediana-cbo-uf" in saida and "Meta do go" in saida
+    mae = runs.loc[runs["tags.mlflow.runName"] == "baseline-mediana-cbo-uf", "metrics.geral__mae"].iloc[0]
+    meta = f"{0.85 * mae:,.2f}".replace(",", "_").replace(".", ",").replace("_", ".")
+    assert f"Meta do go (#52): MAE do modelo ≤ R$ {meta}" in saida
 
 
 def test_cli_comparar_ponta_a_ponta(tmp_path, monkeypatch, capsys, dados_sinteticos):

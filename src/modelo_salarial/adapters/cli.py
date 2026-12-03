@@ -32,9 +32,6 @@ REGIOES = {
 }
 RACAS = {"nao_identificado": "raça não identificada", "indigena": "indígena", "ignorado": "raça não informada"}
 
-GANHO_MINIMO = 0.15
-"""Critério de go da #52: MAE do modelo pelo menos 15% menor que o do baseline mensal."""
-
 
 def main(argv: list[str] | None = None) -> None:
     argumentos = _parser().parse_args(argv)
@@ -88,7 +85,8 @@ def _baseline(argumentos: argparse.Namespace) -> None:
             f"{nome}: MAE {_reais(geral.mae)} · MAPE {_br(f'{geral.mape:.1%}')} · "
             f"R² em log {_br(f'{geral.r2_log:.3f}')} · n {_br(f'{geral.n:,}')}"
         )
-    meta = (1 - GANHO_MINIMO) * resultado[BASELINE_MENSAL]["geral"].mae
+    # Mesmo critério do `treinar`, lido de [go] na configuração, para os dois não divergirem
+    meta = (1 - ler_criterio_go().ganho_minimo) * resultado[BASELINE_MENSAL]["geral"].mae
     print(f"Meta do go (#52): MAE do modelo ≤ {_reais(meta)}")
 
 
