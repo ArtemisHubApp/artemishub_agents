@@ -1,4 +1,5 @@
 import math
+from dataclasses import replace
 
 import pandas as pd
 import pytest
@@ -12,13 +13,11 @@ from src.modelo_salarial.application.preparo import (
     preparar,
 )
 from src.modelo_salarial.domain.modelos import ConfiguracaoPreparo
+from tests.modelo_salarial.apoio import ANOS_ESTUDO, CONFIG
 
 
 def config(semente: int = 42) -> ConfiguracaoPreparo:
-    return ConfiguracaoPreparo(
-        horas_minimas=10, n_minimo=30, proporcao_treino=0.7, proporcao_calibracao=0.1, proporcao_teste=0.2,
-        semente=semente,
-    )
+    return replace(CONFIG, semente=semente)
 
 
 def test_filtra_jornada_curta_e_mantem_jornada_ausente():
@@ -56,9 +55,6 @@ def test_proporcoes_que_nao_somam_1_geram_erro():
 
 
 # --- Tarefa 3: jornada imputada e variáveis derivadas ---
-
-ANOS = {1: 0, 2: 2, 3: 5, 4: 7, 5: 9, 6: 10, 7: 12, 8: 14, 9: 16, 10: 18, 11: 22}
-
 
 def vinculo(**campos) -> dict:
     base = {
@@ -98,33 +94,36 @@ def test_cbo_sem_nenhuma_jornada_no_treino_usa_mediana_geral():
 
 
 def test_salario_hora_usa_52_semanas_por_12_meses():
-    derivados = derivar_variaveis(pd.DataFrame([vinculo(remuneracao_media=4333.33, horas_contratuais=40.0)]), ANOS)
+    dados = pd.DataFrame([vinculo(remuneracao_media=4333.33, horas_contratuais=40.0)])
+    derivados = derivar_variaveis(dados, ANOS_ESTUDO)
     assert derivados["salario_hora"].iloc[0] == pytest.approx(25.0, rel=1e-3)
     assert derivados["ln_salario_hora"].iloc[0] == pytest.approx(math.log(25.0), rel=1e-3)
 
 
 def test_experiencia_potencial_mincer():
     dados = pd.DataFrame([vinculo(idade=30, escolaridade_codigo=9), vinculo(idade=15, escolaridade_codigo=6)])
-    assert derivar_variaveis(dados, ANOS)["experiencia_potencial"].tolist() == [8, 0]
+    assert derivar_variaveis(dados, ANOS_ESTUDO)["experiencia_potencial"].tolist() == [8, 0]
 
 
 def test_escolaridade_que_vem_como_float_funciona():
     dados = pd.DataFrame([vinculo(idade=30, escolaridade_codigo=9.0)])
-    assert derivar_variaveis(dados, ANOS)["experiencia_potencial"].tolist() == [8]
+    assert derivar_variaveis(dados, ANOS_ESTUDO)["experiencia_potencial"].tolist() == [8]
 
 
 def test_escolaridade_desconhecida_gera_erro():
     with pytest.raises(ValueError, match="12"):
-        derivar_variaveis(pd.DataFrame([vinculo(escolaridade_codigo=12)]), ANOS)
+        derivar_variaveis(pd.DataFrame([vinculo(escolaridade_codigo=12)]), ANOS_ESTUDO)
 
 
 def test_jornada_ausente_na_derivacao_gera_erro():
     with pytest.raises(ValueError, match="horas_contratuais"):
-        derivar_variaveis(pd.DataFrame([vinculo(horas_contratuais=None)]), ANOS)
+        derivar_variaveis(pd.DataFrame([vinculo(horas_contratuais=None)]), ANOS_ESTUDO)
 
 
-def test_cnae_divisao_sao_os_dois_primeiros_digitos():
-    assert derivar_variaveis(pd.DataFrame([vinculo(cnae_classe="62015")]), ANOS)["cnae_divisao"].tolist() == ["62"]
+def test_cnae_divisao_sao_os_dois_primeiros_digitos_com_zero_a_esquerda():
+    # O src/rais_dataset.py grava a cnae_classe como texto de 5 dígitos, com o zero à esquerda
+    dados = pd.DataFrame([vinculo(cnae_classe="62015"), vinculo(cnae_classe="01113")])
+    assert derivar_variaveis(dados, ANOS_ESTUDO)["cnae_divisao"].tolist() == ["62", "01"]
 
 
 def test_preparar_ajusta_jornada_so_no_treino():
@@ -135,13 +134,19 @@ def test_preparar_ajusta_jornada_so_no_treino():
     dados.loc[teste_idx, "horas_contratuais"] = 20.0
     linha_sem_jornada = teste_idx[0]
     dados.loc[linha_sem_jornada, "horas_contratuais"] = None
-    divisao = preparar(dados, ANOS, cfg)
+    divisao = preparar(dados, ANOS_ESTUDO, cfg)
     assert divisao.teste.loc[linha_sem_jornada, "horas_contratuais"] == 40.0  # mediana do treino, não do teste
     assert bool(divisao.teste.loc[linha_sem_jornada, "jornada_imputada"]) is True
 
 
 def test_preparar_tira_jornada_curta_antes_de_dividir():
     dados = pd.DataFrame([vinculo() for _ in range(99)] + [vinculo(horas_contratuais=5.0)])
-    divisao = preparar(dados, ANOS, config())
+    divisao = preparar(dados, ANOS_ESTUDO, config())
     total = len(divisao.treino) + len(divisao.calibracao) + len(divisao.teste)
     assert total == 99
+
+
+def test_preparar_recusa_remuneracao_zero_ou_negativa():
+    dados = pd.DataFrame([vinculo() for _ in range(99)] + [vinculo(remuneracao_media=0.0)])
+    with pytest.raises(ValueError, match="remuneracao_media"):
+        preparar(dados, ANOS_ESTUDO, config())

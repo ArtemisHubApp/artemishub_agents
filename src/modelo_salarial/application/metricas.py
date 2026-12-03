@@ -33,7 +33,10 @@ def metricas_por_recorte(
         "geral": calcular_metricas(real, previsto),
         "sem_jornada_imputada": calcular_metricas(real[~dados["jornada_imputada"]], previsto),
     }
-    grupo = dados["sexo"].fillna(SEM_VALOR) + "__" + dados["raca_cor"].fillna(SEM_VALOR)
+    # Texto antes do fillna: em coluna Categorical sem "ignorado" nas categorias, o fillna daria TypeError
+    sexo = dados["sexo"].astype("string").fillna(SEM_VALOR)
+    raca = dados["raca_cor"].astype("string").fillna(SEM_VALOR)
+    grupo = (sexo + "__" + raca).astype(str)
     for nome, indices in grupo.groupby(grupo).groups.items():
         resultado[nome] = calcular_metricas(real.loc[indices], previsto)
     return resultado

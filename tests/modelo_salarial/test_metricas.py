@@ -64,3 +64,10 @@ def test_como_dict_usa_o_prefixo():
     assert Metricas(2, 1.0, 0.1, 0.5).como_dict("teste__") == {
         "teste__n": 2.0, "teste__mae": 1.0, "teste__mape": 0.1, "teste__r2_log": 0.5,
     }
+
+
+def test_sexo_e_raca_categoricos_sem_a_categoria_ignorado(dados):
+    dados["sexo"] = pd.Categorical(dados["sexo"])
+    dados["raca_cor"] = pd.Categorical(dados["raca_cor"].where(dados.index != 13))
+    r = metricas_por_recorte(dados, dados["remuneracao_media"])
+    assert r["masculino__ignorado"].n == 1
