@@ -1,14 +1,23 @@
-"""Linha de comando do modelo salarial: `uv run python -m src.modelo_salarial {baseline,comparar}`."""
+"""Linha de comando do modelo salarial: `uv run python -m src.modelo_salarial {baseline,comparar,treinar}`."""
 
 from __future__ import annotations
 
 import argparse
 import os
+import time
 from pathlib import Path
 
 from dotenv import load_dotenv
 
-from src.modelo_salarial.adapters.arquivos import RAIZ, ler_anos_estudo, ler_configuracao, ler_rais, md5_do_dvc
+from src.modelo_salarial.adapters.arquivos import (
+    RAIZ,
+    ler_anos_estudo,
+    ler_configuracao,
+    ler_configuracao_modelo,
+    ler_criterio_go,
+    ler_rais,
+    md5_do_dvc,
+)
 from src.modelo_salarial.adapters.registro_mlflow import RegistroMlflow
 from src.modelo_salarial.application.comparacao import comparar_modelos, tabela_markdown
 from src.modelo_salarial.application.experimento_baseline import BASELINE_MENSAL, executar_baseline
@@ -23,6 +32,8 @@ def main(argv: list[str] | None = None) -> None:
         _baseline(argumentos)
     elif argumentos.comando == "comparar":
         _comparar(argumentos)
+    elif argumentos.comando == "treinar":
+        _treinar(argumentos)
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -30,13 +41,16 @@ def _parser() -> argparse.ArgumentParser:
     comandos = parser.add_subparsers(dest="comando", required=True)
     baseline = comandos.add_parser("baseline", help="mede os baselines no teste e registra no MLflow")
     comparar = comandos.add_parser("comparar", help="compara famílias de modelos com o LazyPredict, numa amostra")
-    for comando in (baseline, comparar):
+    treinar = comandos.add_parser("treinar", help="treina o modelo quantílico, calibra, avalia e decide o go/no-go")
+    for comando in (baseline, comparar, treinar):
         comando.add_argument("--parquet", type=Path, help="padrão: data/processed/rais_stem_<ano>_brasil.parquet")
         comando.add_argument("--ano", type=int, default=2025)
     comparar.add_argument("--amostra-treino", type=int, default=40_000, help="pessoas sorteadas do treino")
     comparar.add_argument("--amostra-teste", type=int, default=10_000, help="pessoas sorteadas do teste")
     comparar.add_argument("--modelos", help="só estes modelos, separados por vírgula (padrão: todos)")
     comparar.add_argument("--saida", type=Path, help="também grava a tabela em Markdown neste arquivo")
+    treinar.add_argument("--amostra-treino", type=int, help="treina com só N pessoas do treino (ensaio rápido)")
+    treinar.add_argument("--pasta-modelo", type=Path, help="padrão: models/faixa_salarial_<ano>")
     return parser
 
 
@@ -74,6 +88,48 @@ def _comparar(argumentos: argparse.Namespace) -> None:
     if argumentos.saida:
         argumentos.saida.write_text(markdown, encoding="utf-8")
         print(f"Tabela gravada em {argumentos.saida}")
+
+
+def _treinar(argumentos: argparse.Namespace) -> None:
+    from src.modelo_salarial.adapters.armazem_modelos import salvar_pacote
+    from src.modelo_salarial.adapters.quantilico_hgb import QuantilicoHistGradientBoosting
+    from src.modelo_salarial.application.experimento_modelo import treinar_e_avaliar
+
+    inicio = time.monotonic()
+    dados, config, registro, versao = _carregar(argumentos)
+    config_modelo, min_grupo = ler_configuracao_modelo()
+    criterio = ler_criterio_go()
+    amostra = f" (amostra de {_br(f'{argumentos.amostra_treino:,}')} no treino)" if argumentos.amostra_treino else ""
+    print(f"Treinando {len(config_modelo.quantis)} modelos quantílicos{amostra}. Pode levar vários minutos...")
+    r = treinar_e_avaliar(
+        dados,
+        ler_anos_estudo(),
+        config,
+        config_modelo,
+        criterio,
+        min_grupo,
+        QuantilicoHistGradientBoosting(config_modelo, semente=config.semente),
+        registro,
+        versao_dados=versao,
+        amostra_treino=argumentos.amostra_treino,
+    )
+    pasta = argumentos.pasta_modelo or RAIZ / "models" / f"faixa_salarial_{argumentos.ano}"
+    salvar_pacote(r.pacote, pasta)
+
+    geral = r.metricas["geral"]
+    meta = (1 - criterio.ganho_minimo) * r.mae_baseline
+    cobertura_minima = criterio.cobertura_minima - criterio.tolerancia_cobertura
+    print(f"MAE do modelo (P50):      {_reais(geral.mae)}   (baseline {_reais(r.mae_baseline)}, meta ≤ {_reais(meta)})")
+    print(f"Ganho sobre o baseline:   {_br(f'{r.ganho:.1%}')}   (mínimo {_br(f'{criterio.ganho_minimo:.0%}')})")
+    print(f"MAPE · R² em log:         {_br(f'{geral.mape:.1%}')} · {_br(f'{geral.r2_log:.3f}')}")
+    print(
+        f"Cobertura da faixa de 80%: {_br(f'{r.cobertura_80:.1%}')}   (mínimo {_br(f'{cobertura_minima:.1%}')}; "
+        f"sem calibrar: {_br(f'{r.cobertura_80_sem_calibrar:.1%}')})"
+    )
+    print(f"Cobertura da faixa de 50%: {_br(f'{r.cobertura_50:.1%}')}")
+    print(f"MAE sem a jornada:        {_reais(r.mae_sem_jornada)}   (com a jornada típica da CBO × UF)")
+    print(f"Modelo salvo em {pasta}   ·   {_br(f'{time.monotonic() - inicio:.0f}')} s no total")
+    print(f"Veredito: {'GO ✅' if r.go else 'NO-GO ❌'}")
 
 
 def _carregar(argumentos: argparse.Namespace):
