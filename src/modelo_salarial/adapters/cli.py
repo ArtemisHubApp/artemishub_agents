@@ -188,7 +188,9 @@ def _estimar(argumentos: argparse.Namespace) -> None:
     anos = _br(f"{perfil.experiencia_anos:g}")
     escolaridade = perfil.escolaridade.replace("_", " ")
     print(f"{nome} (CBO {perfil.cbo}) · {perfil.uf} · {escolaridade} · {anos} anos de experiência")
-    print(f"Valores de {e.mes_referencia} corrigidos pelo IPCA, base de 40 h por semana\n")
+    vinculos = _br(f"{e.n_vinculos_recorte:,}")
+    print(f"Valores de {e.mes_referencia} corrigidos pelo IPCA, base de 40 h por semana")
+    print(f"Base: {vinculos} vínculos dessa profissão nesse estado na RAIS {e.ano} (treino)\n")
     print(f"Faixa para negociar: {faixa(e.referencia)}")
     if e.referencia_na_jornada:
         print(f"Na sua jornada de {_br(f'{perfil.horas_semanais:g}')} h: {faixa(e.referencia_na_jornada)}")

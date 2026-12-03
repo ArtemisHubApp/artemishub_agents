@@ -83,4 +83,5 @@ def test_cli_estimar_mostra_a_faixa_para_negociar_e_os_detalhes(tmp_path, monkey
     assert "Analista de desenvolvimento de sistemas" in saida
     assert "Faixa para negociar: R$" in saida and "Na sua jornada de 30 h" in saida
     assert "Mercado (mulheres, mesmo perfil)" in saida and "2026-09" in saida
+    assert "vínculos dessa profissão nesse estado" in saida
     assert saida.index("Faixa para negociar") < saida.index("Detalhes") < saida.index("Mercado")

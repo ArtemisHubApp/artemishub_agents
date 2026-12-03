@@ -98,10 +98,11 @@ uv sync --dev --group ml
 uv run python -m src.modelo_salarial baseline        # mede os baselines no teste e registra no MLflow
 uv run python -m src.modelo_salarial comparar --saida comparacao_modelos.md   # compara ~35 famílias de modelos numa amostra
 uv run python -m src.modelo_salarial treinar         # treina, calibra, avalia e decide o go/no-go (~5 min)
+uv run python -m src.modelo_salarial estimar --cbo 212405 --uf DF --escolaridade superior_completo --experiencia 5   # faixa para um perfil
 uv run mlflow ui --backend-store-uri sqlite:///mlflow.db   # abre os experimentos em http://127.0.0.1:5000 (modo "Model training")
 ```
 
-`treinar --amostra-treino 200000` faz um ensaio rápido. O modelo treinado vai para `models/faixa_salarial_2025/`. Sem `MLFLOW_TRACKING_URI` no `.env`, os experimentos ficam em `mlflow.db` e `mlruns/` locais; os três ficam fora do git. Detalhes e resultados: [docs/modelo_salarial.md](docs/modelo_salarial.md).
+`treinar --amostra-treino 200000` faz um ensaio rápido. O modelo treinado vai para `models/faixa_salarial_2025/`, e o `estimar` lê de lá; `--horas`, `--tempo-empresa`, `--setor`, `--porte` e `--mes` são opcionais. Sem `MLFLOW_TRACKING_URI` no `.env`, os experimentos ficam em `mlflow.db` e `mlruns/` locais; os três ficam fora do git. Detalhes e resultados: [docs/modelo_salarial.md](docs/modelo_salarial.md).
 
 O prompt da Análise mora só no Langfuse (`artemis/analise-resposta`, label `production`), nunca no repo. Por isso o LLM só é usado com as chaves do LLM e do Langfuse; sem elas, a Análise usa um rascunho padrão (sem LLM) e não há rastreio, e a demo roda mesmo assim. Detalhes, fluxo e o que aparece no Langfuse: [docs/multiagentes.md](docs/multiagentes.md).
 
