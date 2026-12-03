@@ -73,6 +73,14 @@ uv run python -m src.agentes.demo    # protótipo multiagente com a pergunta da 
 uv run python -m src.agentes.chat    # conversa com os agentes pelo terminal (/passos, /esquecer, /ajuda, /sair)
 ```
 
+### LLM de reserva (opcional)
+
+Desligada por padrão. Com `LLM_RESERVA_API_KEY`, `LLM_RESERVA_BASE_URL` e `LLM_RESERVA_MODEL` (as três; sem alguma, não há reserva) e, se quiser, `LLM_RESERVA_TIMEOUT_S` (padrão 10), o redator e o analista de currículo passam a ter a cadeia **principal → reserva → rascunho padrão** (no currículo, a última etapa é a mensagem de "indisponível"). Qualquer erro do provedor principal (limite de uso, timeout, 5xx, conexão, chave inválida) aciona a reserva; o log leva só o tipo do erro. A resposta da reserva passa pela mesma Validação, e o prompt é o mesmo do Langfuse (`artemis/analise-resposta`), sem texto de prompt no repo.
+
+- **Tempo:** principal 20 s + reserva 10 s por tentativa do redator e 8 s do classificador: cerca de 38 s no pior caso até o rascunho padrão, dentro dos 60 s do backend. Uma segunda tentativa do redator (quando a Validação reprova) pode somar até 30 s num caso raro.
+- **Classificador de intenção:** não tem reserva de LLM; a reserva dele são as regras.
+- **Privacidade (LGPD):** com a reserva ligada, o texto da pergunta (e, no currículo, o texto já mascarado) também chega ao provedor da reserva. Antes de ligar em produção, o provedor precisa constar no texto de consentimento e no ADR de LGPD (a [agents#60](https://github.com/ArtemisHubApp/artemishub_agents/issues/60) registra os dados do Groq, por exemplo: servidores nos EUA e logs por até 30 dias).
+
 ### API para o backend
 
 ```bash

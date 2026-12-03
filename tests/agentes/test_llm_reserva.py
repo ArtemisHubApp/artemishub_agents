@@ -10,9 +10,13 @@ from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage
 
 from src.agentes.adapters.llm import RedatorLLM, RedatorPadrao, redator_de_ambiente
+from src.agentes.adapters.llm_curriculo import AnalistaLLM, analista_de_ambiente
 from src.agentes.adapters.llm_reserva import ConfiguracaoDeReserva, com_reserva, modelo_de_reserva, reserva_de_ambiente
+from src.agentes.application.curriculo import AnaliseIndisponivel
 from src.agentes.application.grafo import construir_grafo, responder
+from src.agentes.domain.curriculo import MSG_INDISPONIVEL
 from tests.agentes.test_adaptadores import FontePromptFake, _pedido
+from tests.agentes.test_curriculo import CURRICULO, _ClienteOpenAI, _Fonte, enviar, montar
 from tests.agentes.test_dominio import PERGUNTA_DEMO
 from tests.agentes.test_grafo import RUIM, BuscadorFake, ConsultaFake
 
@@ -129,3 +133,54 @@ def test_redator_de_ambiente_monta_a_reserva_so_com_as_tres_variaveis(monkeypatc
     for nome, valor in AMBIENTE.items():
         monkeypatch.setenv(nome, valor)
     assert len(redator_de_ambiente()._modelo.fallbacks) == 1
+
+
+# analista de currículo (cliente `openai` direto, sem callbacks: o currículo não vai para o Langfuse)
+class _ClienteQueFalha(_ClienteOpenAI):
+    def __init__(self, erro):
+        super().__init__()
+        self.erro = erro
+
+    def create(self, **kwargs):
+        self.chamadas.append(kwargs)
+        raise self.erro
+
+
+def _analista(principal, reserva=None):
+    return AnalistaLLM(principal, "modelo-x", _Fonte(), reserva=(reserva, "modelo-reserva") if reserva else None)
+
+
+def test_analista_de_curriculo_usa_a_reserva_quando_o_principal_falha(caplog):
+    erro = openai.RateLimitError(f"limite {CURRICULO}", response=_resposta(429), body=None)
+    principal, reserva = _ClienteQueFalha(erro), _ClienteOpenAI()
+    with caplog.at_level(logging.DEBUG):
+        assert _analista(principal, reserva).analisar("p", CURRICULO, None) == '{"competencias": []}'
+    enviado = reserva.chamadas[0]
+    assert enviado["model"] == "modelo-reserva" and enviado["messages"][1]["content"] == CURRICULO
+    assert "RateLimitError" in caplog.text and CURRICULO not in caplog.text
+
+
+def test_analista_sem_reserva_continua_igual():
+    principal = _ClienteQueFalha(ERROS["timeout"])
+    with pytest.raises(AnaliseIndisponivel):
+        _analista(principal).analisar("p", CURRICULO, None)
+    assert len(principal.chamadas) == 1
+
+
+def test_os_dois_falham_no_curriculo_mostra_indisponivel():
+    analista = _analista(_ClienteQueFalha(ERROS["5xx"]), _ClienteQueFalha(ERROS["conexão"]))
+    corpo = enviar(montar(analista)[0], "Analise meu currículo")
+    assert corpo["resposta"] == MSG_INDISPONIVEL and corpo["aprovada"] is False
+
+
+def test_analista_de_ambiente_monta_a_reserva_so_com_as_tres_variaveis(monkeypatch):
+    for nome, valor in {"LANGFUSE_PUBLIC_KEY": "pk", "LANGFUSE_SECRET_KEY": "sk", "LLM_API_KEY": "k",
+                        "LLM_MODEL": "m"}.items():
+        monkeypatch.setenv(nome, valor)
+    for nome in AMBIENTE:
+        monkeypatch.delenv(nome, raising=False)
+    assert analista_de_ambiente(timeout=1)._reserva is None
+    for nome, valor in AMBIENTE.items():
+        monkeypatch.setenv(nome, valor)
+    cliente, modelo = analista_de_ambiente(timeout=1)._reserva
+    assert modelo == "modelo-reserva" and str(cliente.base_url).startswith(URL) and cliente.max_retries == 0
