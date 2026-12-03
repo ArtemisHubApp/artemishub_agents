@@ -262,10 +262,10 @@ def test_salario_lembrado_com_pergunta_pendente_vai_para_a_consulta():
     assert consulta.consultas[-1] == ("2142", "SP", 6000.0)
 
 
-def test_e_no_df_depois_de_salario_mantem_considerei_e_sugestao():
+def test_e_no_df_depois_de_salario_mantem_considerei_e_oferta():
     memoria = MemoriaEmProcesso()
     grafo, _ = _grafo(memoria)
     responder(grafo, "Quanto ganha uma analista de sistemas em SP?", sessao="s1")
     texto = responder(grafo, "e no DF?", sessao="s1")["resposta_final"]
     assert "**Considerei:** analistas de tecnologia da informação · DF" in texto
-    assert "**Que tal perguntar:**" in texto
+    assert "Quer que eu mostre o que a lei diz" in texto

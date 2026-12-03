@@ -56,6 +56,7 @@ from src.agentes.domain.resposta import (
     formatar_abstencao,
     formatar_resposta,
     mensagem_de_pergunta,
+    separar_acolhimento,
 )
 from src.agentes.domain.validacao import normalizar_citacoes, validar
 
@@ -97,6 +98,7 @@ class Estado(TypedDict, total=False):
     falha_pesquisa: str | None
     dados_salariais: DadosSalariais | None
     rascunho: str
+    acolhimento: str | None  # frase acolhedora do redator (já separada do texto citado); só código usa
     validacao: Validacao
     tentativas: int
     resposta_final: str
@@ -289,9 +291,11 @@ def construir_grafo(
             motivo_reprovacao=validacao.motivo if validacao and not validacao.aprovado else None,
         )
         # o texto normalizado é o que a Validação confere e o que vai para a resposta
-        rascunho = normalizar_citacoes(redator.redigir(pedido, config))
+        texto, acolhimento = separar_acolhimento(redator.redigir(pedido, config))
+        rascunho = normalizar_citacoes(texto)
         tentativa = estado.get("tentativas", 0) + 1
-        return {"rascunho": rascunho, "passos": [f"analise_sintese: rascunho {tentativa} ({len(rascunho)} caracteres)"]}
+        return {"rascunho": rascunho, "acolhimento": acolhimento,
+                "passos": [f"analise_sintese: rascunho {tentativa} ({len(rascunho)} caracteres)"]}
 
     def validacao(estado: Estado) -> dict[str, Any]:
         rascunho, evidencias = estado["rascunho"], estado.get("evidencias", [])
@@ -319,7 +323,7 @@ def construir_grafo(
             texto = MSG_FORA_DE_ESCOPO
         elif estado["validacao"].aprovado:
             texto = formatar_resposta(estado["rascunho"], estado.get("evidencias", []), estado.get("dados_salariais"),
-                                      contexto=estado.get("intencao"))
+                                      contexto=estado.get("intencao"), acolhimento=estado.get("acolhimento"))
         else:
             texto = formatar_abstencao(estado.get("evidencias", []), estado.get("dados_salariais"))
         return {"resposta_final": texto, "lembranca_nova": _lembrar(estado),

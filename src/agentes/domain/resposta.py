@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import re
+import unicodedata
+
 from src.agentes.domain.formatacao import brl
+from src.agentes.domain.guardrail import verificar_entrada
 from src.agentes.domain.modelos import DadosSalariais, Evidencia, Intencao
 from src.agentes.domain.validacao import CITACAO
 
@@ -50,11 +54,45 @@ def _fontes(texto: str, evidencias: list[Evidencia], dados: DadosSalariais | Non
     return linhas
 
 
-# Perguntas sugeridas ao fim da resposta (lista fechada: a Artemis sabe responder as duas).
-SUGESTAO_APOS_SALARIO = "O que a lei diz sobre receber menos que um colega na mesma função?"
-SUGESTAO_APOS_DIREITOS = "Quanto se ganha na minha área?"
+# Oferta em pergunta no fim da resposta (lista fechada: a Artemis sabe responder as duas; texto aprovado em 03/12).
+OFERTA_APOS_SALARIO = "Quer que eu mostre o que a lei diz sobre receber menos que um colega na mesma função?"
+OFERTA_APOS_DIREITOS = "Quer que eu mostre quanto se ganha na sua área?"
+# Frase acolhedora padrão (aprovada em 03/12): vale quando o redator não manda a sua ou a dele não passa na conferência.
+ACOLHIMENTO_PADRAO = (
+    "Conhecer esse número ajuda na sua próxima conversa de salário ou reajuste. Cada trajetória profissional é "
+    "única, e reconhecer o valor do próprio trabalho é um passo importante."
+)
 _MARCA_CONSIDEREI = "**Considerei:**"
-_MARCA_SUGESTAO = "**Que tal perguntar:**"
+_MARCA_OFERTA = "Quer que eu mostre"
+
+
+_LINHA_ACOLHIMENTO = re.compile(r"^\s*[*_]*\s*acolhimento\s*[*_]*\s*:\s*[*_]*\s*(.*?)\s*$", re.IGNORECASE)
+_PROIBIDAS = re.compile(
+    r"\b(?:lei|leis|direit\w*|artigo\w*|obrigatori\w*|multa\w*|garant\w*|promet\w*|certeza|melhor\w*|pior\w*|"
+    r"injust\w*|discrimin\w*)\b"
+)
+_CARACTERES_PROIBIDOS = set("[]()*_`<>#|%@$")
+
+
+def separar_acolhimento(rascunho: str) -> tuple[str, str | None]:
+    """Tira do rascunho a última linha `ACOLHIMENTO: <frase>` (se for a última não vazia) e devolve a frase."""
+    linhas = rascunho.rstrip().split("\n")
+    achada = _LINHA_ACOLHIMENTO.match(linhas[-1]) if linhas and linhas[-1].strip() else None
+    if not achada:
+        return rascunho, None
+    return "\n".join(linhas[:-1]).rstrip(), achada.group(1)
+
+
+def acolhimento_valido(frase: str) -> bool:
+    """Conferência em código da frase do redator: curta, sem número, link, marcação, tema de lei nem promessa."""
+    if "\n" in frase or not 20 <= len(frase) <= 160 or not frase[0].isalpha():
+        return False
+    if any(c.isdigit() for c in frase) or _CARACTERES_PROIBIDOS & set(frase):
+        return False
+    texto = unicodedata.normalize("NFKD", frase).encode("ascii", "ignore").decode().lower()
+    if any(marca in texto for marca in ("http", "www", "r$")) or _PROIBIDAS.search(texto):
+        return False
+    return verificar_entrada(frase) is None
 
 
 def linha_considerei(grupo: str, uf: str, salario_informado: float | None, *, estado_pedido: bool = False) -> str:
@@ -67,21 +105,26 @@ def linha_considerei(grupo: str, uf: str, salario_informado: float | None, *, es
     return linha + " Me diga o seu estado e eu refino." if brasil and not estado_pedido else linha
 
 
-def sugestao_de_pergunta(salario: bool, direitos: bool) -> str | None:
-    """Próxima pergunta sugerida; resposta mista ou fora desses casos não sugere nada."""
+def oferta_da_resposta(salario: bool, direitos: bool) -> str | None:
+    """Oferta de próxima pergunta; resposta mista ou fora desses casos não oferece nada."""
     if salario and not direitos:
-        return SUGESTAO_APOS_SALARIO
+        return OFERTA_APOS_SALARIO
     if direitos and not salario:
-        return SUGESTAO_APOS_DIREITOS
+        return OFERTA_APOS_DIREITOS
     return None
 
 
 def formatar_resposta(
-    rascunho: str, evidencias: list[Evidencia], dados: DadosSalariais | None, *, contexto: Intencao | None = None
+    rascunho: str, evidencias: list[Evidencia], dados: DadosSalariais | None, *, contexto: Intencao | None = None,
+    acolhimento: str | None = None,
 ) -> str:
-    """Texto aprovado pela Validação, sem alteração, com Considerei, limites, fontes e a sugestão (se `contexto`)."""
+    """Texto aprovado pela Validação, sem alteração, seguido de linha acolhedora, Considerei, limites, fontes e oferta.
+
+    As linhas novas só entram com `contexto`.
+    """
     secoes = [rascunho.strip()]
     if contexto and contexto.salario and dados and dados.get("suficiente"):
+        secoes.append(acolhimento if acolhimento and acolhimento_valido(acolhimento) else ACOLHIMENTO_PADRAO)
         informado = (dados.get("salario_informado") or {}).get("valor")
         secoes.append(linha_considerei(dados["cbo_familia_nome"], dados["uf_usada"], informado,
                                        estado_pedido=dados.get("uf_pedida", "BR") != "BR"))
@@ -90,9 +133,9 @@ def formatar_resposta(
     fontes = _fontes(rascunho, evidencias, dados)
     if fontes:
         secoes.append("**Fontes**\n" + "\n".join(fontes))
-    sugestao = sugestao_de_pergunta(contexto.salario, contexto.direitos) if contexto else None
-    if sugestao:
-        secoes.append(f"{_MARCA_SUGESTAO} “{sugestao}”")
+    oferta = oferta_da_resposta(contexto.salario, contexto.direitos) if contexto else None
+    if oferta:
+        secoes.append(oferta)
     return "\n\n".join(secoes)
 
 
@@ -114,7 +157,7 @@ def formatar_abstencao(evidencias: list[Evidencia], dados: DadosSalariais | None
     return "\n\n".join(secoes)
 
 
-_SECOES_FINAIS = (f"\n\n{_MARCA_CONSIDEREI}", "\n\n**Limites dos dados**", "\n\n**Fontes**", f"\n\n{_MARCA_SUGESTAO}")
+_SECOES_FINAIS = (f"\n\n{_MARCA_CONSIDEREI}", "\n\n**Limites dos dados**", "\n\n**Fontes**", f"\n\n{_MARCA_OFERTA}")
 
 
 def cortar_resposta(texto: str, limite: int) -> str:

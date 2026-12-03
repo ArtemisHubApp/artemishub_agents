@@ -202,9 +202,9 @@ def test_corte_mantem_limites_e_fontes():
     assert len(resposta) <= 20_000 and resposta.startswith("corpo ") and resposta.endswith("…" + final)
 
 
-def test_corte_mantem_considerei_e_sugestao():
+def test_corte_mantem_considerei_e_oferta():
     final = ("\n\n**Considerei:** analistas · DF.\n\n**Limites dos dados**\n- só emprego formal"
-             "\n\n**Fontes**\n- RAIS: x.\n\n**Que tal perguntar:** “Quanto se ganha na minha área?”")
+             "\n\n**Fontes**\n- RAIS: x.\n\nQuer que eu mostre quanto se ganha na sua área?")
 
     def longo(_):
         return {"resposta_final": "corpo " * 5_000 + final, "passos": []}, None
