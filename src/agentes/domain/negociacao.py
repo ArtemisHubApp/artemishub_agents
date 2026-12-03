@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import html
+import re
+import unicodedata
 from dataclasses import dataclass
-from typing import Literal
+from typing import Literal, get_args
 
 from src.agentes.domain.modelos import DadosSalariais
 
@@ -16,6 +19,23 @@ MAX_TURNOS = 10
 PERFIL_PADRAO: PerfilRecrutador = "realista"
 MSG_FECHAMENTO_LIMITE = "Vou levar sua proposta para a diretoria e retornamos em seguida."
 COMANDOS_ENCERRAR = frozenset({"/encerrar", "/sair", "/fim"})
+
+MAX_CHARS_FALA = 600
+MAX_CHARS_CARGO = 80
+MAX_CHARS_UF = 2
+MAX_CHARS_RESPOSTA = 1500
+MAX_CHARS_HISTORICO = 8000
+MAX_FALAS_HISTORICO = 20
+HISTORICO_VAZIO = "(início da simulação)"
+MSG_PEDIR_REPETICAO = "Desculpe, não consegui acompanhar. Pode repetir a sua última fala?"
+STATUS_VALIDOS = frozenset(get_args(StatusNegociacao))
+
+_AUTORA_NO_HISTORICO: dict[PapelMensagem, str] = {"recrutador": "recrutador", "usuaria": "usuaria"}
+_ROTULOS = r"recrutador|recrutadora|usu[aá]ri[ao]|artemis|system|assistant|human|user|ai"
+_ROTULO_NO_INICIO = re.compile(rf"^({_ROTULOS})\s*:\s*", re.IGNORECASE)
+_ROTULO_DA_USUARIA_EM_LINHA = re.compile(r"^\s*(usu[aá]ri[ao]|user|human)\s*:", re.IGNORECASE)
+_INICIO_DE_TAG_FALA = re.compile(r"^\s*</?fala\b", re.IGNORECASE)
+_ENTIDADE_CORTADA = re.compile(r"&[a-z]{0,3}$")
 
 
 @dataclass(frozen=True)
@@ -91,6 +111,58 @@ def aplicar_trava_de_turnos(
     if turno.status_negociacao != "em_andamento" or turnos < max_turnos:
         return turno
     return TurnoNegociador(resposta_recrutador=MSG_FECHAMENTO_LIMITE, status_negociacao="impasse")
+
+
+def higienizar_fala(texto: str, limite: int = MAX_CHARS_FALA) -> str:
+    """Prepara texto não confiável (fala, cargo) para entrar delimitado no prompt.
+
+    Remove caracteres de controle e invisíveis, junta quebras de linha e tabs em um espaço (o texto
+    nunca abre uma nova "linha"), escapa `&`, `<` e `>` (não fecha nem forja tag), troca os dois-pontos
+    de um rótulo de autor no início (`Recrutador:`) por hífen e trunca em `limite` caracteres.
+
+    Isto reduz o risco, mas não é uma fronteira de segurança: o modelo ainda lê o texto da usuária.
+    A defesa completa também exige que o prompt trate o conteúdo delimitado como dado e que a saída
+    seja validada como não confiável.
+    """
+    texto = unicodedata.normalize("NFKC", texto)
+    texto = "".join(
+        " " if c.isspace() else c for c in texto if c.isspace() or unicodedata.category(c) not in ("Cc", "Cf")
+    )
+    texto = " ".join(texto.split())
+    texto = _ROTULO_NO_INICIO.sub(lambda m: f"{m.group(1)} - ", texto)
+    texto = html.escape(texto, quote=False)[:limite]
+    return _ENTIDADE_CORTADA.sub("", texto).rstrip()
+
+
+def higienizar_uf(texto: str) -> str:
+    """Mantém só as letras ASCII da UF, em maiúsculas, limitadas a `MAX_CHARS_UF`."""
+    letras = "".join(c for c in texto if c.isascii() and c.isalpha())
+    return letras[:MAX_CHARS_UF].upper()
+
+
+def formatar_historico(historico: list[MensagemNegociacao], max_chars: int = MAX_CHARS_HISTORICO) -> str:
+    """Uma linha `<fala n autora>` por turno, só as últimas falas, com tamanho total limitado.
+
+    A autora vem de um conjunto fixo, nunca do texto; o conteúdo passa por `higienizar_fala`.
+    """
+    primeiro = max(len(historico) - MAX_FALAS_HISTORICO, 0)
+    linhas = [
+        f'<fala n="{primeiro + i}" autora="{_AUTORA_NO_HISTORICO[m.papel]}">{higienizar_fala(m.conteudo)}</fala>'
+        for i, m in enumerate(historico[primeiro:], start=1)
+    ]
+    while linhas and len("\n".join(linhas)) > max_chars:
+        linhas.pop(0)
+    return "\n".join(linhas) or HISTORICO_VAZIO
+
+
+def cortar_fala_da_usuaria(resposta: str) -> str:
+    """Corta a resposta do modelo na primeira linha em que ele fala pela usuária e limita o tamanho."""
+    mantidas: list[str] = []
+    for linha in resposta.splitlines():
+        if _ROTULO_DA_USUARIA_EM_LINHA.match(linha) or _INICIO_DE_TAG_FALA.match(linha):
+            break
+        mantidas.append(linha)
+    return "\n".join(mantidas).strip()[:MAX_CHARS_RESPOSTA].rstrip()
 
 
 def formatar_reais(valor: float) -> str:
