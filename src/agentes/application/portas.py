@@ -8,6 +8,12 @@ from typing import Any, Protocol
 
 from src.agentes.domain.intencao import GruposDeOcupacao
 from src.agentes.domain.modelos import DadosSalariais, Evidencia, Lembranca, PedidoDeRascunho
+from src.agentes.domain.negociacao import (
+    ContextoNegociacao,
+    MensagemNegociacao,
+    StatusNegociacao,
+    TurnoNegociador,
+)
 
 
 class FonteIndisponivel(RuntimeError):
@@ -31,6 +37,29 @@ class Redator(Protocol):
     """Escreve o rascunho da Análise. `config` é o RunnableConfig do LangGraph, para o rastreio aninhar a chamada."""
 
     def redigir(self, pedido: PedidoDeRascunho, config: Any = None) -> str: ...
+
+
+class NegociadorLLM(Protocol):
+    """Gera a fala do recrutador e o status da simulação em saída estruturada."""
+
+    def responder(
+        self,
+        contexto: ContextoNegociacao,
+        historico: list[MensagemNegociacao],
+        config: Any = None,
+    ) -> TurnoNegociador: ...
+
+
+class AvaliadorNegociacao(Protocol):
+    """Gera o feedback acionável em 4 blocos ao final da simulação."""
+
+    def avaliar(
+        self,
+        contexto: ContextoNegociacao,
+        historico: list[MensagemNegociacao],
+        status: StatusNegociacao,
+        config: Any = None,
+    ) -> str: ...
 
 
 class MemoriaDaConversa(Protocol):

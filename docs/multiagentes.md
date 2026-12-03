@@ -211,6 +211,8 @@ O texto dos prompts de LLM não fica no repositório, que é público: mora só 
 | Prompt | Tipo | Variáveis | Quem usa |
 |---|---|---|---|
 | `artemis/analise-resposta` | chat | `pergunta`, `ocupacao`, `dados_salariais`, `evidencias`, `correcao` | Análise (síntese) |
+| `artemis/negociacao-recrutador` | chat | `cenario`, `perfil_recrutador`, `cargo`, `uf`, `referencia_salarial`, `salario_alvo`, `historico` | Negociação (simulador) |
+| `artemis/negociacao-feedback` | chat | `cenario`, `perfil_recrutador`, `cargo`, `uf`, `referencia_salarial`, `salario_alvo`, `historico`, `status_negociacao` | Negociação (feedback) |
 
 - O código busca o prompt pelo label (`LANGFUSE_PROMPT_LABEL`, padrão `production`) e monta só as variáveis. A generation `redigir-rascunho` fica ligada ao nome e à versão do prompt no trace.
 - Para mudar o prompt: crie uma nova versão no Langfuse, teste com outro label (por exemplo `staging`, com `LANGFUSE_PROMPT_LABEL=staging`) e só então mova o label `production`. Não precisa de deploy.
@@ -218,6 +220,14 @@ O texto dos prompts de LLM não fica no repositório, que é público: mora só 
 - Versões antigas do prompt continuam no histórico do git (commits anteriores a esta mudança).
 
 **Enquadramento atual:** a mediana geral da ocupação e UF é a referência provisória para negociar, a mesma para qualquer pessoa, e não é um teto; as medianas de homens e mulheres entram só como comparação. Motivo: em Roussille (QJE, 2024), mostrar a mediana de candidatos semelhantes fechou a diferença no salário pedido numa plataforma dos EUA. É uma escolha provisória, sem evidência para o Brasil; a referência definitiva virá do modelo salarial (#4, #5).
+
+## Simulação de negociação salarial (RF-09)
+
+Implementada como subgrafo LangGraph dedicado (`src/agentes/application/negociacao.py`) acessível pelo comando `/negociar` no `chat.py`:
+
+- **Cenários configuráveis:** `aumento_promocao` e `nova_vaga`, com cargo, UF, referência salarial da RAIS (`piso`, `mediana`, `teto`) e salário alvo opcional.
+- **Perfis de recrutador:** `colaborativo`, `realista` (padrão automático no estado) e `rigido`.
+- **Controle de turnos:** usa `interrupt` + `MemorySaver`, saída estruturada (`resposta_recrutador` e `status_negociacao`) e trava silenciosa de `max_turnos = 10` antes de rotear para o nó de feedback em 4 blocos.
 
 ## Limitações conhecidas
 
