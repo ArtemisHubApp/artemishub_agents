@@ -1,0 +1,26 @@
+"""Tipos e definições do modelo salarial, sem pandas e sem I/O."""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+
+SEMANAS_POR_MES = 52 / 12
+"""Semanas num mês médio: converte jornada semanal em horas por mês."""
+
+
+@dataclass(frozen=True)
+class ConfiguracaoPreparo:
+    """Valores do preparo e da divisão, lidos de `config/modelo_salarial.toml`."""
+
+    horas_minimas: float
+    n_minimo: int
+    proporcao_treino: float
+    proporcao_calibracao: float
+    proporcao_teste: float
+    semente: int
+
+    def __post_init__(self) -> None:
+        soma = self.proporcao_treino + self.proporcao_calibracao + self.proporcao_teste
+        if not math.isclose(soma, 1.0, abs_tol=1e-9):
+            raise ValueError(f"As proporções de treino, calibração e teste somam {soma}, e não 1.")
