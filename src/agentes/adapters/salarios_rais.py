@@ -51,10 +51,10 @@ class ConsultaRais:
         """Busca sem achatar as variantes que pertencem a um mesmo conceito extraído."""
         corrigidos = []
         for grupo in grupos:
-            formas = []
-            for forma in grupo:
-                palavra_corrigida = self._corrigir(forma)
-                formas.extend(palavra_corrigida.split())
+            # A primeira forma é a palavra original; variantes geradas não devem ganhar
+            # uma correção aproximada que as converta em outro conceito da CBO.
+            formas = list(self._corrigir(grupo[0]).split()) if grupo else []
+            formas.extend(grupo[1:])
             corrigidos.append(tuple(dict.fromkeys(formas)))
         return salarios.buscar_ocupacao_por_grupos(tuple(corrigidos), self._ocupacoes)
 
