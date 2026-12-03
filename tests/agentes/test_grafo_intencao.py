@@ -11,7 +11,7 @@ from src.agentes.domain.destinos import MSG_ANEXAR_CURRICULO, MSG_NEGOCIACAO_IND
 from src.agentes.domain.guardrail import MSG_INJECAO
 from src.agentes.domain.leitura import Leitura
 from src.agentes.domain.modelos import Lembranca
-from src.agentes.domain.resposta import MSG_FORA_DE_ESCOPO, mensagem_de_pergunta
+from src.agentes.domain.resposta import MSG_CARGO_NAO_ENCONTRADO, MSG_FORA_DE_ESCOPO, mensagem_de_pergunta
 from tests.agentes.test_dominio import PERGUNTA_DEMO
 from tests.agentes.test_grafo import OCUPACAO, BuscadorFake, ConsultaFake, RedatorFake
 
@@ -154,7 +154,15 @@ def test_cargo_inventado_e_descartado_pela_cbo():
     estado, _, consulta, redator = _rodar("quanto ganha uma domadora de unicórnios em SP?", classificador)
     assert consulta.consultas == [] and estado["parametros"].cbo_familia is None
     assert estado["destino"] == "perguntar" and redator.pedidos == []
-    assert estado["resposta_final"] == mensagem_de_pergunta(salario_conhecido=False)
+    assert estado["resposta_final"] == mensagem_de_pergunta(salario_conhecido=False, cargo_dito=True)
+
+
+def test_cargo_dito_nao_encontrado_com_leitura_do_llm():
+    classificador = ClassificadorFake(_leitura("salario", cargo="domadora de unicórnios", salario=4000.0))
+    estado, _, consulta, redator = _rodar("quanto ganha uma domadora de unicórnios? ganho 4000", classificador)
+    assert estado["resposta_final"] == MSG_CARGO_NAO_ENCONTRADO
+    assert "unicórnio" not in estado["resposta_final"]
+    assert consulta.consultas == [] and redator.pedidos == []
 
 
 def test_competencias_com_curriculo_marca_destino_curriculo():

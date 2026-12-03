@@ -213,7 +213,8 @@ def construir_grafo(
             pendente = "cargo" if uf else "cargo_uf"
             return {**base, "pergunta_pendente": pendente, "salario_a_lembrar": a_lembrar,
                     "validacao": Validacao(True),  # texto fixo: nada a validar
-                    "pergunta_ao_usuario": mensagem_de_pergunta(salario_conhecido=a_lembrar is not None),
+                    "pergunta_ao_usuario": mensagem_de_pergunta(salario_conhecido=a_lembrar is not None,
+                                                                 cargo_dito=bool(termo)),
                     "passos": [f"orquestrador: salário sem cargo reconhecido; pergunta {pendente.replace('_', ' e ')}"]}
         if destino in TEXTO_DO_DESTINO:
             return {**base, "validacao": Validacao(True), "passos": [f"orquestrador: destino {destino}"]}

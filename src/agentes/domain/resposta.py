@@ -16,8 +16,20 @@ _PERGUNTA_DE_CARGO = "Para te ajudar com o salário, me conta: qual é o seu car
 _PEDIDO_DE_SALARIO = " Se quiser, diga também quanto você ganha hoje."
 
 
-def mensagem_de_pergunta(salario_conhecido: bool) -> str:
-    """Texto fixo (aprovado em 03/12) para quando falta o cargo; só pede o salário se ainda não o conhecemos."""
+MSG_CARGO_NAO_ENCONTRADO = (
+    "Não encontrei esse cargo entre as ocupações que eu consulto. Pode me dizer outro nome para ele ou a área em que "
+    "você atua, como dados, engenharia ou sistemas? Se quiser, diga também o estado."
+)
+
+
+def mensagem_de_pergunta(salario_conhecido: bool, cargo_dito: bool = False) -> str:
+    """Texto fixo (aprovado em 03/12) para quando falta o cargo ou ele não está na base.
+
+    Cargo dito e não encontrado pergunta de volta, sem repetir o texto da usuária. Cargo não dito pede cargo e estado
+    (e o salário, só se ainda não o conhecemos).
+    """
+    if cargo_dito:
+        return MSG_CARGO_NAO_ENCONTRADO
     return _PERGUNTA_DE_CARGO if salario_conhecido else _PERGUNTA_DE_CARGO + _PEDIDO_DE_SALARIO
 
 

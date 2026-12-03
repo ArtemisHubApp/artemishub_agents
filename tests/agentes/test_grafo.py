@@ -8,7 +8,7 @@ from src.agentes.application.portas import FonteIndisponivel
 from src.agentes.domain.guardrail import MSG_INJECAO
 from src.agentes.domain.modelos import Intencao
 from src.agentes.domain.rascunho import rascunho_padrao
-from src.agentes.domain.resposta import MSG_FORA_DE_ESCOPO, mensagem_de_pergunta
+from src.agentes.domain.resposta import MSG_CARGO_NAO_ENCONTRADO, MSG_FORA_DE_ESCOPO, mensagem_de_pergunta
 from tests.agentes.test_dominio import DADOS, EVIDENCIAS, PERGUNTA_DEMO
 
 OCUPACAO = {"cbo": "212405", "cbo_nome": "Analista de desenvolvimento de sistemas", "cbo_familia": "2124",
@@ -212,3 +212,24 @@ def test_so_salario_sem_cargo_continua_perguntando():
     estado, buscador, _, _ = _rodar("Quanto ganha uma mulher?")
     assert estado["resposta_final"] == mensagem_de_pergunta(salario_conhecido=False)
     assert buscador.chamadas == []
+
+
+def test_cargo_dito_e_nao_encontrado_pergunta_de_volta_sem_repetir_o_texto():
+    estado, buscador, consulta, redator = _rodar("Quanto ganha uma astronauta em SP?")
+    assert estado["resposta_final"] == MSG_CARGO_NAO_ENCONTRADO
+    assert "astronauta" not in estado["resposta_final"]
+    assert redator.pedidos == [] and buscador.chamadas == [] and consulta.consultas == []
+
+
+def test_cargo_nao_dito_continua_com_o_texto_de_cargo_e_estado():
+    estado, *_ = _rodar("Quanto ganha uma mulher em SP?")
+    assert estado["resposta_final"] == mensagem_de_pergunta(salario_conhecido=False)
+    assert estado["resposta_final"] != MSG_CARGO_NAO_ENCONTRADO
+    assert mensagem_de_pergunta(salario_conhecido=True, cargo_dito=False).startswith("Para te ajudar")
+
+
+def test_pendencia_continua_cargo_ou_cargo_uf():
+    com_uf, *_ = _rodar("Quanto ganha uma astronauta em SP?")
+    sem_uf, *_ = _rodar("Quanto ganha uma astronauta?")
+    assert com_uf["pergunta_pendente"] == "cargo" and sem_uf["pergunta_pendente"] == "cargo_uf"
+    assert sem_uf["resposta_final"] == MSG_CARGO_NAO_ENCONTRADO
