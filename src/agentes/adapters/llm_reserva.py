@@ -8,6 +8,7 @@ pode citar a pergunta, e a chave nunca é impressa (`SecretStr`).
 from __future__ import annotations
 
 import logging
+import math
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -18,6 +19,7 @@ from langchain_core.callbacks import BaseCallbackHandler
 from pydantic import SecretStr
 
 TIMEOUT_PADRAO_S = 10.0
+TIMEOUT_MAXIMO_S = 30.0
 log = logging.getLogger(__name__)
 
 
@@ -29,16 +31,28 @@ class ConfiguracaoDeReserva:
     timeout_s: float = TIMEOUT_PADRAO_S
 
 
+def _timeout(texto: str) -> float:
+    """Só valores finitos, maiores que 0 e até `TIMEOUT_MAXIMO_S`; senão o padrão (o aviso não cita o valor)."""
+    if not texto:
+        return TIMEOUT_PADRAO_S
+    try:
+        valor = float(texto)
+    except ValueError:
+        valor = math.nan
+    if not math.isfinite(valor) or not 0 < valor <= TIMEOUT_MAXIMO_S:
+        log.warning("LLM_RESERVA_TIMEOUT_S inválido (use um número maior que 0 e até %g); usando %g s.",
+                    TIMEOUT_MAXIMO_S, TIMEOUT_PADRAO_S)
+        return TIMEOUT_PADRAO_S
+    return valor
+
+
 def reserva_de_ambiente(env: Mapping[str, str] | None = None) -> ConfiguracaoDeReserva | None:
     """A reserva só existe com as três variáveis preenchidas; `LLM_RESERVA_TIMEOUT_S` (padrão 10) é opcional."""
     env = os.environ if env is None else env
-    chave, url, modelo = (env.get(f"LLM_RESERVA_{nome}") for nome in ("API_KEY", "BASE_URL", "MODEL"))
+    chave, url, modelo = (env.get(f"LLM_RESERVA_{nome}", "").strip() for nome in ("API_KEY", "BASE_URL", "MODEL"))
     if not chave or not url or not modelo:
         return None
-    try:
-        timeout = float(env.get("LLM_RESERVA_TIMEOUT_S", ""))
-    except ValueError:
-        timeout = TIMEOUT_PADRAO_S
+    timeout = _timeout(env.get("LLM_RESERVA_TIMEOUT_S", "").strip())
     return ConfiguracaoDeReserva(modelo=modelo, chave=SecretStr(chave), url=url, timeout_s=timeout)
 
 

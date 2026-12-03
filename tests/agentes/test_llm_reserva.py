@@ -11,7 +11,13 @@ from langchain_core.messages import AIMessage
 
 from src.agentes.adapters.llm import RedatorLLM, RedatorPadrao, redator_de_ambiente
 from src.agentes.adapters.llm_curriculo import AnalistaLLM, analista_de_ambiente
-from src.agentes.adapters.llm_reserva import ConfiguracaoDeReserva, com_reserva, modelo_de_reserva, reserva_de_ambiente
+from src.agentes.adapters.llm_reserva import (
+    ConfiguracaoDeReserva,
+    cliente_de_reserva,
+    com_reserva,
+    modelo_de_reserva,
+    reserva_de_ambiente,
+)
 from src.agentes.application.curriculo import AnaliseIndisponivel
 from src.agentes.application.grafo import construir_grafo, responder
 from src.agentes.domain.curriculo import MSG_INDISPONIVEL
@@ -184,3 +190,57 @@ def test_analista_de_ambiente_monta_a_reserva_so_com_as_tres_variaveis(monkeypat
         monkeypatch.setenv(nome, valor)
     cliente, modelo = analista_de_ambiente(timeout=1)._reserva
     assert modelo == "modelo-reserva" and str(cliente.base_url).startswith(URL) and cliente.max_retries == 0
+
+
+# correções da revisão
+@pytest.mark.parametrize("valor", ["inf", "nan", "-1", "0", "1e9", "30.5", "abc9876", ""])
+def test_timeout_invalido_usa_o_padrao_e_avisa_so_o_nome_da_variavel(valor, caplog):
+    with caplog.at_level(logging.WARNING):
+        config = reserva_de_ambiente({**AMBIENTE, "LLM_RESERVA_TIMEOUT_S": valor})
+    assert config.timeout_s == 10
+    if valor:
+        assert "LLM_RESERVA_TIMEOUT_S" in caplog.text and (len(valor) < 4 or valor not in caplog.text)
+
+
+def test_timeout_no_limite_de_30_e_aceito():
+    assert reserva_de_ambiente({**AMBIENTE, "LLM_RESERVA_TIMEOUT_S": " 30 "}).timeout_s == 30
+
+
+@pytest.mark.parametrize("nome", sorted(AMBIENTE))
+def test_variavel_so_com_espacos_nao_liga_a_reserva(nome):
+    assert reserva_de_ambiente({**AMBIENTE, nome: "   "}) is None
+
+
+def test_valores_sao_aparados():
+    config = reserva_de_ambiente({k: f"  {v}  " for k, v in AMBIENTE.items()})
+    assert config.chave.get_secret_value() == CHAVE and config.url == URL and config.modelo == "modelo-reserva"
+
+
+def test_modelo_de_reserva_honra_o_timeout():
+    assert modelo_de_reserva(reserva_de_ambiente(AMBIENTE)).request_timeout == 10
+    assert modelo_de_reserva(reserva_de_ambiente({**AMBIENTE, "LLM_RESERVA_TIMEOUT_S": "4"})).request_timeout == 4
+
+
+def test_falha_do_principal_e_registrada_antes_de_usar_a_reserva(caplog):
+    with caplog.at_level(logging.WARNING):
+        _redator(_falho(), _bom()).redigir(_pedido())
+    assert "tentando a reserva" in caplog.text and "APITimeoutError" in caplog.text
+
+
+def test_erro_que_nao_e_do_provedor_nao_aciona_a_reserva():
+    reserva = _bom()
+    with pytest.raises(ValueError):
+        _redator(_falho(ValueError("bug")), reserva).redigir(_pedido())
+    assert reserva.messages is not None and next(reserva.messages).content  # a reserva não consumiu nada
+
+
+def test_analista_erro_que_nao_e_do_provedor_nao_aciona_a_reserva():
+    reserva = _ClienteOpenAI()
+    with pytest.raises(AnaliseIndisponivel):
+        _analista(_ClienteQueFalha(ValueError("bug")), reserva).analisar("p", CURRICULO, None)
+    assert reserva.chamadas == []
+
+
+def test_cliente_de_reserva_do_analista_tem_a_chave_e_o_timeout_configurados():
+    cliente = cliente_de_reserva(reserva_de_ambiente({**AMBIENTE, "LLM_RESERVA_TIMEOUT_S": "7"}))
+    assert cliente.api_key == CHAVE and cliente.timeout == 7 and cliente.max_retries == 0
