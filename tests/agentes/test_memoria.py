@@ -180,3 +180,45 @@ def test_lembranca_com_campos_nulos():
     grafo, _ = _grafo_sem_porta()
     estado = responder(grafo, "e no DF?", lembranca=Lembranca(True, False, None, None, None, "BR"))
     assert estado["resposta_final"]
+
+
+class _RastreadorGravador:
+    def __init__(self):
+        self.registros = []
+
+    def etapa(self, nome, tipo, entrada):
+        from contextlib import contextmanager
+
+        registros = self.registros
+
+        class _Etapa:
+            def registrar(self, saida, metadata=None):
+                registros.append((nome, "saida", saida, metadata))
+
+        @contextmanager
+        def abrir():
+            registros.append((nome, "entrada", entrada, None))
+            yield _Etapa()
+
+        return abrir()
+
+
+def test_valor_do_salario_nunca_aparece_no_que_o_rastreio_grava():
+    class ConsultaQueRepeteOValor(ConsultaFake):
+        def consultar(self, cbo_familia, uf, salario):
+            super().consultar(cbo_familia, uf, salario)
+            return {**__import__("tests.agentes.test_dominio", fromlist=["DADOS"]).DADOS,
+                    "salario_informado": {"valor": salario, "vs_mediana_feminino_pct": 1.0,
+                                          "vs_mediana_masculino_pct": 1.0}}
+
+    rastreador, memoria = _RastreadorGravador(), MemoriaEmProcesso()
+    grafo = construir_grafo(BuscadorFake(), ConsultaQueRepeteOValor(), RedatorFake(), rastreador, memoria)
+    responder(grafo, "Sou analista de sistemas em SP e ganho R$ 6.123. Está justo?", sessao="s1")
+    responder(grafo, "e no DF?", sessao="s1")  # o valor lembrado também não vai para o rastreio
+    # só a etapa de dados: o guardrail grava a pergunta como chegou e o validador grava o texto do rascunho,
+    # que repete o salário (já era assim; ver o relatório)
+    gravado = repr([r for r in rastreador.registros if r[0] == "consultar-rais"])
+    assert "6123" not in gravado and "6.123" not in gravado
+    assert any(nome == "consultar-rais" for nome, *_ in rastreador.registros)
+    entradas = [e for n, t, e, _ in rastreador.registros if n == "consultar-rais" and t == "entrada"]
+    assert all(e["salario_informado"] is True for e in entradas)

@@ -122,7 +122,7 @@ def construir_grafo(
         if salario is None and lembranca:
             salario = lembranca.salario_informado  # só código usa o valor lembrado
         parametros = Parametros(termo, familia, nome, uf or "BR", salario, ocupacao=ocupacao)
-        if intencao.salario and not familia:
+        if intencao.salario and not intencao.direitos and not familia:
             pendente = "cargo" if uf else "cargo_uf"
             return {"bloqueio": None, "intencao": intencao, "parametros": parametros, "tentativas": 0,
                     "pergunta_pendente": pendente, "validacao": Validacao(True),  # texto fixo: nada a validar
@@ -168,10 +168,12 @@ def construir_grafo(
         parametros = estado["parametros"]
         if not parametros.cbo_familia:
             return {"dados_salariais": None, "passos": ["analise_dados: ocupação não encontrada na CBO"]}
-        entrada = {"cbo_familia": parametros.cbo_familia, "uf": parametros.uf, "salario": parametros.salario}
+        # o rastreio é um log: só diz se há salário, nunca o valor
+        entrada = {"cbo_familia": parametros.cbo_familia, "uf": parametros.uf,
+                   "salario_informado": parametros.salario is not None}
         with rastreio.etapa("consultar-rais", "tool", entrada) as etapa:
             dados = consulta.consultar(parametros.cbo_familia, parametros.uf, parametros.salario)
-            etapa.registrar(dados)
+            etapa.registrar({**dados, "salario_informado": dados.get("salario_informado") is not None})
         if not dados.get("suficiente"):
             return {"dados_salariais": dados, "passos": ["analise_dados: sem vínculos suficientes"]}
         mulheres = dados["por_sexo"].get("feminino", {}).get("p50")

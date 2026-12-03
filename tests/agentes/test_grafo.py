@@ -191,3 +191,17 @@ def test_comparacao_com_o_catalogo_real_de_ocupacoes(pergunta, com_numeros):
     estado = responder(construir_grafo(BuscadorFake(), ConsultaRais(), RedatorFake()), pergunta)
     assert estado["intencao"] == Intencao(com_numeros, True)
     assert (estado.get("dados_salariais") is not None) is com_numeros
+
+
+def test_salario_e_direitos_sem_cargo_segue_o_fluxo_anterior_com_a_lei():
+    estado, buscador, consulta, _ = _rodar("Quanto ganha uma mulher e quais são meus direitos?")
+    assert len(buscador.chamadas) == 1 and consulta.consultas == []
+    assert "FONTE 1" in estado["resposta_final"]
+    assert estado["resposta_final"] != mensagem_de_pergunta(salario_conhecido=False)
+    assert not estado.get("pergunta_pendente")
+
+
+def test_so_salario_sem_cargo_continua_perguntando():
+    estado, buscador, _, _ = _rodar("Quanto ganha uma mulher?")
+    assert estado["resposta_final"] == mensagem_de_pergunta(salario_conhecido=False)
+    assert buscador.chamadas == []
