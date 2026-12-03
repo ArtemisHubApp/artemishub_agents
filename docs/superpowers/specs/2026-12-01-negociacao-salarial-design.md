@@ -54,10 +54,10 @@ O nó `feedback` gera um diagnóstico acionável conectado à referência salari
 
 ## 4. Arquitetura (Clean Architecture)
 
-- `src/agentes/domain/negociacao.py`: modelos imutáveis (`ContextoNegociacao`, `ReferenciaSalarial`, `TurnoNegociador`, `MensagemNegociacao`), enums/Literals, `MAX_TURNOS = 10`, regras puras (extrair referência salarial de `DadosSalariais`, detectar comando de encerramento, aplicar trava de `max_turnos`, formatação de fallback offline).
+- `src/agentes/domain/negociacao.py`: modelos imutáveis (`ContextoNegociacao`, `ReferenciaSalarial`, `TurnoNegociador`, `MensagemNegociacao`), enums/Literals, `MAX_TURNOS = 10`, regras puras (extrair referência salarial de `DadosSalariais`, detectar comando de encerramento, aplicar trava de `max_turnos`, formatação de fallback offline, higienização e formatação do histórico em tags `<fala>` e corte de fala forjada na saída, #90).
 - `src/agentes/application/portas.py`: protocolos `NegociadorLLM` e `AvaliadorNegociacao`.
 - `src/agentes/application/negociacao.py`: subgrafo LangGraph (`EstadoNegociacao`, nós `recrutador`, `esperar_usuaria`, `feedback`, compilado com `MemorySaver`).
-- `src/agentes/adapters/negociacao_llm.py`: adaptadores Gemini com `with_structured_output` e prompts no Langfuse (`artemis/negociacao-recrutador` e `artemis/negociacao-feedback`, nunca texto de prompt no código), com fallback determinístico quando sem chaves.
+- `src/agentes/adapters/negociacao_llm.py`: adaptadores Gemini com `with_structured_output` e prompts no Langfuse (`artemis/negociacao-recrutador` e `artemis/negociacao-feedback`, nunca texto de prompt no código), com fallback determinístico quando sem chaves; saída inválida do LLM vira um turno neutro que pede repetição (não fecha acordo).
 - `src/agentes/chat.py`: suporte ao comando `/negociar` para iniciar e conduzir a simulação no terminal.
 
 ## 5. Fora de Escopo
