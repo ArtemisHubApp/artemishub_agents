@@ -3,7 +3,7 @@
 import pytest
 
 import src.agentes.domain.intencao as intencao_module
-from src.agentes.domain.intencao import extrair_salario, extrair_uf, interpretar, termo_de_ocupacao
+from src.agentes.domain.intencao import extrair_salario, extrair_uf, grupos_de_ocupacao, interpretar, termo_de_ocupacao
 from src.agentes.domain.modelos import Intencao
 
 
@@ -116,3 +116,29 @@ def test_grupos_de_ocupacao_preservam_origem_das_variantes(pergunta, grupos):
     assert callable(extrair_grupos), "a extração ainda não preserva grupos de variantes"
 
     assert extrair_grupos(pergunta) == grupos
+
+
+@pytest.mark.parametrize("cor", ["branca", "parda", "negra"])
+def test_descritores_de_cor_da_pessoa_nao_entram_na_busca_de_ocupacao(cor):
+    pergunta = f"Quanto ganha uma cientista de dados {cor} em Pernambuco?"
+
+    assert termo_de_ocupacao(pergunta) == "cientista dados"
+    assert grupos_de_ocupacao(pergunta) == (("cientista",), ("dados",))
+
+
+@pytest.mark.parametrize("pergunta, esperado", [
+    ("Quanto ganha uma engenheira branca?", (("engenheira", "engenheiro"),)),
+    ("Quanto ganha uma cientista negra?", (("cientista",),)),
+])
+def test_descritores_demograficos_nao_apagam_ocupacao(pergunta, esperado):
+    assert grupos_de_ocupacao(pergunta) == esperado
+
+
+@pytest.mark.parametrize("pergunta, esperado", [
+    ("Qual é a média salarial de uma analista?", Intencao(True, False)),
+    ("Como funciona a transparência salarial?", Intencao(False, True)),
+    ("Qual é a multa por descumprir a transparência salarial?", Intencao(False, True)),
+    ("A seleção pode pedir teste de gravidez?", Intencao(False, True)),
+])
+def test_fallback_deterministico_cobre_sinais_de_intencao_pendentes(pergunta, esperado):
+    assert interpretar(pergunta) == esperado

@@ -20,6 +20,7 @@ from fastapi import FastAPI, HTTPException, Request
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError
 from starlette.concurrency import run_in_threadpool
 
+from src.agentes.adapters.classificador_intencao_embeddings import classificador_de_ambiente
 from src.agentes.adapters.llm import RedatorPadrao, redator_de_ambiente
 from src.agentes.adapters.llm_curriculo import analista_de_ambiente
 from src.agentes.adapters.rag_pacote import BuscadorArtemisRag
@@ -212,7 +213,8 @@ def montar_app() -> FastAPI:
     rastreador = criar_rastreador(aceitos=AMBIENTES_DA_API)  # antes do redator: define o ambiente do Langfuse
     redator = redator_de_ambiente(timeout=LLM_LIMITE_S, tentativas_extras=0)
     buscador = BuscadorArtemisRag.de_ambiente()
-    grafo = construir_grafo(buscador, ConsultaRais(), redator, rastreador)
+    grafo = construir_grafo(buscador, ConsultaRais(), redator, rastreador,
+                            classificador=classificador_de_ambiente())
     usa_llm = not isinstance(redator, RedatorPadrao)
     contexto = {
         "interface": "api",

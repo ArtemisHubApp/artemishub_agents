@@ -7,11 +7,19 @@ from contextlib import AbstractContextManager, contextmanager
 from typing import Any, Protocol
 
 from src.agentes.domain.intencao import GruposDeOcupacao
-from src.agentes.domain.modelos import DadosSalariais, Evidencia, Lembranca, PedidoDeRascunho
+from src.agentes.domain.modelos import DadosSalariais, Evidencia, Intencao, Lembranca, PedidoDeRascunho
 
 
 class FonteIndisponivel(RuntimeError):
     """O RAG não respondeu (sem índice publicado, modelo diferente do índice ou falha ao carregar)."""
+
+
+class ClassificadorIndisponivel(RuntimeError):
+    """O modelo de intenção não pode ser carregado ou executado; o grafo pode usar interpretar()."""
+
+
+class ClassificadorDeIntencao(Protocol):
+    def classificar(self, pergunta: str) -> Intencao: ...
 
 
 class BuscadorDeDireitos(Protocol):

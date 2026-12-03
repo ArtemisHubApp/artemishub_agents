@@ -14,6 +14,8 @@ from langgraph.graph import END, START, StateGraph
 
 from src.agentes.application.portas import (
     BuscadorDeDireitos,
+    ClassificadorDeIntencao,
+    ClassificadorIndisponivel,
     ConsultaSalarial,
     FonteIndisponivel,
     MemoriaDaConversa,
@@ -73,6 +75,7 @@ def construir_grafo(
     redator: Redator,
     rastreador: Rastreador | None = None,
     memoria: MemoriaDaConversa | None = None,
+    classificador: ClassificadorDeIntencao | None = None,
 ) -> Any:
     """Monta e compila o grafo. As dependências chegam prontas (a montagem fica em `demo.py`)."""
     rastreio = rastreador or RastreadorNulo()
@@ -88,16 +91,26 @@ def construir_grafo(
         lembranca = estado.get("lembranca")
         if lembranca is None and memoria and sessao:
             lembranca = memoria.recuperar(sessao)
-        intencao, uf, termo = interpretar(pergunta), extrair_uf(pergunta), termo_de_ocupacao(pergunta)
+        try:
+            intencao = classificador.classificar(pergunta) if classificador else interpretar(pergunta)
+        except ClassificadorIndisponivel:
+            intencao = interpretar(pergunta)
+        uf, termo = extrair_uf(pergunta), termo_de_ocupacao(pergunta)
         grupos_ocupacao = grupos_de_ocupacao(pergunta)
         achadas = []
         if termo and (intencao.salario or lembranca):
             achadas = (consulta.buscar_ocupacao_por_grupos(grupos_ocupacao) if grupos_ocupacao
                        else consulta.buscar_ocupacao(termo))
         herdados: list[str] = []
-        if compara_pagamento(pergunta) and not intencao.salario:
-            achadas = _ocupacoes_citadas(pergunta)
-            intencao = Intencao(bool(achadas), True)  # a lei sempre; os números só com ocupação reconhecida
+        if compara_pagamento(pergunta):
+            # A regra de comparação continua soberana: valores explícitos ou ocupação identificada
+            # habilitam salário; a classificação semântica não muda esse contrato do #84.
+            intencao_deterministica = interpretar(pergunta)
+            if intencao_deterministica.salario:
+                intencao = Intencao(True, True)
+            else:
+                achadas = _ocupacoes_citadas(pergunta)
+                intencao = Intencao(bool(achadas), True)
         # "e no DF?": sem tema próprio, mas com lugar ou ocupação, continua o assunto da pergunta anterior
         if intencao.fora_de_escopo and lembranca and (uf or achadas):
             intencao = Intencao(lembranca.salario, lembranca.direitos)

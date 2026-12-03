@@ -56,7 +56,7 @@ A arquitetura do primeiro protótipo, as responsabilidades de cada agente e o fl
 
 ## 🧰 Stack
 
-LangGraph para orquestrar os agentes (ADR-002), Gemini pelo endpoint compatível com OpenAI (`langchain-openai`) e Langfuse para rastreio. As decisões ficam como ADR no [artemishub_docs](https://github.com/ArtemisHubApp/artemishub_docs).
+LangGraph para orquestrar os agentes (ADR-002), MiniLM multilíngue local para classificar salário e direitos (`sentence-transformers`), Gemini pelo endpoint compatível com OpenAI (`langchain-openai`) e Langfuse para rastreio. O MiniLM é opt-in com `ARTEMIS_INTENCAO_EMBEDDINGS=1`; o padrão continua determinístico até a revisão das paráfrases de generalização. Quando habilitado, o classificador não chama provedores: usa a revisão fixada em `config/intencao_embeddings.json`; se os pesos não estiverem no cache, o grafo usa o interpretador determinístico. As decisões ficam como ADR no [artemishub_docs](https://github.com/ArtemisHubApp/artemishub_docs).
 
 ## ▶️ Como executar
 
@@ -77,7 +77,7 @@ uv run uvicorn src.agentes.adapters.api:app --port 8011
 curl http://127.0.0.1:8011/health     # {"status":"ok","rag":true,"llm":true,"rastreio":true}
 ```
 
-Precisa de `ARTEMIS_AGENTS_TOKEN` (16 caracteres ou mais), o mesmo do backend. No `.env` do backend, aponte `ARTEMIS_AGENTS_URL` para `http://127.0.0.1:8011`. `POST /v1/responder` segue [contratos/responder.v1.schema.json](contratos/responder.v1.schema.json); a API não guarda nada entre pedidos. `rag`, `llm` ou `rastreio` em `false` mostram o que subiu desligado. A subida leva uns 20 s, porque carrega o modelo do RAG. Detalhes: [docs/multiagentes.md](docs/multiagentes.md#api-para-o-backend).
+Precisa de `ARTEMIS_AGENTS_TOKEN` (16 caracteres ou mais), o mesmo do backend. No `.env` do backend, aponte `ARTEMIS_AGENTS_URL` para `http://127.0.0.1:8011`. `POST /v1/responder` segue [contratos/responder.v1.schema.json](contratos/responder.v1.schema.json); a API não guarda nada entre pedidos. `rag`, `llm` ou `rastreio` em `false` mostram o que subiu desligado. Com `ARTEMIS_INTENCAO_EMBEDDINGS=1`, o MiniLM usa cache local e não é baixado automaticamente; sem os pesos o fluxo volta às regras determinísticas. Detalhes: [docs/multiagentes.md](docs/multiagentes.md#api-para-o-backend).
 
 ### Baixar os dados da RAIS
 

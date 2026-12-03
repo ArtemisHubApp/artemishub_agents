@@ -58,6 +58,12 @@ O LLM nunca calcula números. Valores salariais vêm só da ferramenta de consul
 | **Análise** | Analysis Agent | Consulta as medianas e percentis da RAIS por ocupação, UF e sexo; cruza com as evidências da Pesquisa e sintetiza em até 3 parágrafos curtos, só com os números essenciais. Diz que a diferença é bruta; os demais limites (só emprego formal, ano dos dados) o Orquestrador mostra no fim da resposta. | parâmetros do Orquestrador + evidências | rascunho com números, citações e limitações | calcular números fora da ferramenta |
 | **Validação** | Validation Agent | Confere se cada citação existe nas evidências, se cada número bate com a saída da ferramenta e se os avisos de limitação estão presentes. Se algo falhar, reprova com o motivo exato. | rascunho + saídas das ferramentas | aprovado, ou reprovado com motivo | reescrever a resposta |
 
+### Classificação local de intenção
+
+O Orquestrador recebe a porta `ClassificadorDeIntencao` e as montagens da demo/chat e da API oferecem `ClassificadorIntencaoEmbeddings` quando `ARTEMIS_INTENCAO_EMBEDDINGS=1`; por padrão, usam o interpretador determinístico até revisão da generalização. O adaptador compara a pergunta com descrições em `config/intencao_embeddings.json` por cosseno, com limiares separados para salário e direitos; os rótulos são decididos independentemente para permitir pedidos mistos. O modelo `paraphrase-multilingual-MiniLM-L12-v2` usa a revisão fixada nesse arquivo e só carrega sob demanda a partir do cache local (`local_files_only`). A ausência ou falha do modelo aciona `interpretar()`; uma pontuação abaixo dos limiares significa fora de escopo e não aciona fallback. O guardrail roda antes da classificação. A comparação de pagamento continua usando as regras determinísticas já existentes, inclusive para pedidos que também pedem explicitamente valores. A extração de ocupação, UF e salário permanece determinística.
+
+O fallback também cobre média salarial, transparência salarial, multa e teste/exame de gravidez. Para conferir mudanças de comportamento, rode os testes locais e o golden de desenvolvimento; a calibração de limiares deve ficar separada das paráfrases reservadas para validar generalização. Os pesos não são baixados pelo CI.
+
 ### Regras da consulta salarial
 
 - Grupo de comparação: família da CBO (4 dígitos) × UF × sexo, setor privado, RAIS 2025.

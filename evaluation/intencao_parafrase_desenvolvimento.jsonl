@@ -1,0 +1,8 @@
+{"id":"p01","pergunta":"Qual é a remuneração média de uma estatística no Rio de Janeiro?","intencao":{"salario":true,"direitos":false}}
+{"id":"p02","pergunta":"Que penalidades a lei prevê quando uma empresa não publica o relatório de igualdade salarial?","intencao":{"salario":false,"direitos":true}}
+{"id":"p03","pergunta":"Sou engenheira de computação no RS, recebo menos que os homens e quero saber o que a lei garante.","intencao":{"salario":true,"direitos":true}}
+{"id":"p04","pergunta":"Uma empresa pode exigir exame para confirmar se uma candidata está grávida?","intencao":{"salario":false,"direitos":true}}
+{"id":"p05","pergunta":"Qual é a previsão do tempo no Distrito Federal?","intencao":{"salario":false,"direitos":false}}
+{"id":"p06","pergunta":"Como se chama a capital da Bahia?","intencao":{"salario":false,"direitos":false}}
+{"id":"p07","pergunta":"Qual é a remuneração de uma engenheira química na Bahia?","intencao":{"salario":true,"direitos":false}}
+{"id":"p08","pergunta":"É permitido pagar menos a uma colega que exerce as mesmas atividades?","intencao":{"salario":false,"direitos":true}}

@@ -16,6 +16,7 @@ from collections.abc import Callable
 
 from dotenv import load_dotenv
 
+from src.agentes.adapters.classificador_intencao_embeddings import classificador_de_ambiente
 from src.agentes.adapters.rag_pacote import RAIZ_AGENTS, BuscadorArtemisRag, diretorio_do_rag
 from src.agentes.adapters.rastreio import AMBIENTES, configurar_ambiente, criar_rastreador, rastrear_pergunta
 from src.agentes.adapters.salarios_rais import ConsultaRais
@@ -42,7 +43,8 @@ def montar(sessao: str | None = None, interface: str = "demo",
     rastreador = criar_rastreador()
     redator = redator_de_ambiente()
     buscador = BuscadorArtemisRag.de_ambiente()
-    grafo = construir_grafo(buscador, ConsultaRais(), redator, rastreador, memoria=memoria)
+    grafo = construir_grafo(buscador, ConsultaRais(), redator, rastreador, memoria=memoria,
+                            classificador=classificador_de_ambiente())
     contexto = {
         "interface": interface,
         "redator": type(redator).__name__,
