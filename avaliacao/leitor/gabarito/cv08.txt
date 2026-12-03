@@ -1,0 +1,19 @@
+Marina Albuquerque Teles
+marina.teles@exemplo.com.br | (81) 99677-0213
+Rua da Aurora, 88, Recife - PE, CEP 50050-000
+Resumo
+Professora de Matemática no ensino médio e mestranda em Ciência da Computação, pesquisando aprendizado de máquina aplicado à educação.
+Experiência
+Professora de Matemática, Escola Estadual Joaquim Nabuco (2017 a atual)
+Tutora, Olimpíada Brasileira de Matemática das Escolas Públicas (OBMEP), 2019 a 2023
+Formação
+Mestrado em Ciência da Computação, UFPE, 2025 a 2027 (em andamento)
+Licenciatura em Matemática, UFRPE, 2012 a 2016
+Competências
+Python
+scikit-learn
+LaTeX
+GeoGebra
+Didática
+Idiomas
+Inglês intermediário

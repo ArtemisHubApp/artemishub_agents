@@ -2,6 +2,7 @@
 
 import pytest
 
+import src.agentes.domain.intencao as intencao_module
 from src.agentes.domain.intencao import extrair_salario, extrair_uf, interpretar, termo_de_ocupacao
 from src.agentes.domain.modelos import Intencao
 
@@ -62,3 +63,56 @@ def test_termo_de_ocupacao_ignora_palavras_de_conversa():
     pergunta = "ola! eu quero seguir a carreira de cientsita de dados, quanto geralmente essa carrira ganha hj em dia?"
     termo = termo_de_ocupacao(pergunta).split()
     assert "dados" in termo and not {"ola", "quero", "seguir", "carreira", "carreiro", "geralmente", "hj"} & set(termo)
+
+
+# agents#80: pagar menos pela mesma função é pergunta de direitos, não pedido de valor.
+
+@pytest.mark.parametrize("pergunta", [
+    "Posso ganhar menos que um colega homem na mesma função?",
+    "Uma empresa pode pagar menos para mulheres na mesma função?",
+    "É legal eu receber menos que um homem?",
+    "Meu colega ganha mais que eu fazendo o mesmo trabalho, o que faço?",
+    "Meu salário pode ser menor que o de um homem no mesmo cargo?",
+])
+def test_diferenca_de_pagamento_e_pergunta_de_direitos(pergunta):
+    assert interpretar(pergunta) == Intencao(False, True)
+
+
+@pytest.mark.parametrize("pergunta", [
+    "Quanto ganha uma analista de sistemas no DF e posso ganhar menos que um homem?",
+    "Sou analista em SP, ganho R$ 7.000 e meu colega ganha mais na mesma função",
+])
+def test_diferenca_de_pagamento_com_pedido_de_valor_traz_as_duas(pergunta):
+    assert interpretar(pergunta) == Intencao(True, True)
+
+
+@pytest.mark.parametrize("pergunta", [
+    "Quanto ganha uma engenheira?",
+    "Quanto ganha uma analista no mesmo cargo que eu?",
+    "Mulheres cientistas de dados ganham menos que homens?",
+    "Posso ganhar mais como analista de dados? Quanto se ganha?",
+])
+def test_pergunta_sobre_valores_continua_salarial(pergunta):
+    assert interpretar(pergunta) == Intencao(True, False)
+
+
+@pytest.mark.parametrize("pergunta", [
+    "Posso pedir pelo menos o salário médio como analista? Quanto se ganha?",
+    "Pode me dizer mais ou menos quanto ganha uma engenheira?",
+])
+def test_pelo_menos_e_mais_ou_menos_nao_sao_diferenca_de_pagamento(pergunta):
+    assert interpretar(pergunta) == Intencao(True, False)
+
+
+@pytest.mark.parametrize("pergunta, grupos", [
+    ("Quanto ganha uma química na Bahia?", (("quimica", "quimico"),)),
+    ("Quanto ganha uma engenheira química na Bahia?",
+     (("engenheira", "engenheiro"), ("quimica", "quimico"))),
+    ("Quanto ganha uma técnica química na Bahia?",
+     (("tecnica", "tecnico"), ("quimica", "quimico"))),
+])
+def test_grupos_de_ocupacao_preservam_origem_das_variantes(pergunta, grupos):
+    extrair_grupos = getattr(intencao_module, "grupos_de_ocupacao", None)
+    assert callable(extrair_grupos), "a extração ainda não preserva grupos de variantes"
+
+    assert extrair_grupos(pergunta) == grupos

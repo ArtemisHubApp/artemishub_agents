@@ -15,6 +15,7 @@ Uso:
 """
 import argparse
 import json
+import re
 import unicodedata
 from pathlib import Path
 
@@ -80,7 +81,7 @@ def listar_ocupacoes(dados):
     ocupacoes = (dados.dropna(subset=["cbo_nome"])
                  .groupby(["cbo", "cbo_nome", "cbo_familia", "cbo_familia_nome"]).size()
                  .rename("n").reset_index())
-    return ocupacoes.sort_values("n", ascending=False).reset_index(drop=True)
+    return ocupacoes.sort_values(["n", "cbo"], ascending=[False, True]).reset_index(drop=True)
 
 
 def gerar(ano, parquet=None, destino=AGREGADOS, n_minimo=N_MINIMO):
@@ -112,19 +113,75 @@ def _normalizar(texto):
 
 
 def buscar_ocupacao(termo, ocupacoes=None, limite=5):
-    """Ocupações cujo nome contém as palavras do termo (sem acento e sem diferenciar maiúsculas).
+    """Ocupações por texto legado; cada palavra fornecida é um conceito independente.
 
-    Ordena pelo número de palavras encontradas e, no empate, pelas ocupações com mais vínculos.
+    Para variantes cuja origem é conhecida, use `buscar_ocupacao_por_grupos`.
+    """
+    grupos = tuple((palavra,) for palavra in _normalizar(termo).split() if palavra not in PALAVRAS_VAZIAS)
+    return buscar_ocupacao_por_grupos(grupos, ocupacoes, limite)
+
+
+TAMANHO_PARA_CASAR_PELO_INICIO = 4
+
+
+def _normalizar_grupos(grupos):
+    normalizados, vistos = [], set()
+    for grupo in grupos:
+        variantes = tuple(dict.fromkeys(
+            variante for forma in grupo
+            for variante in _normalizar(forma).split()
+            if variante not in PALAVRAS_VAZIAS
+        ))
+        chave = frozenset(variantes)
+        if variantes and chave not in vistos:
+            normalizados.append(variantes)
+            vistos.add(chave)
+    return tuple(normalizados)
+
+
+def _casa(forma, palavra):
+    """A palavra inteira ou, em formas de 4+ letras, o início dela ("quimica" em "quimicas").
+
+    Pedaço no meio não conta ("engenheiro" em "bioengenheiro"), e sigla curta só vale inteira ("ti").
+    """
+    return palavra == forma or (len(forma) >= TAMANHO_PARA_CASAR_PELO_INICIO and palavra.startswith(forma))
+
+
+def _pontuar_ocupacao(nome, grupos):
+    """Retorna cobertura de grupos, precisão do título e excesso de termos substantivos."""
+    tokens = set(re.findall(r"[a-z0-9]+", _normalizar(nome)))
+    substantivos = tokens - PALAVRAS_VAZIAS
+    grupos = _normalizar_grupos(grupos)
+    cobertura = sum(any(_casa(forma, token) for forma in grupo for token in substantivos) for grupo in grupos)
+    cobertos = {
+        token for token in substantivos
+        if any(_casa(forma, token) for grupo in grupos for forma in grupo)
+    }
+    precisao = len(cobertos) / len(substantivos) if substantivos else 0.0
+    excesso = len(substantivos - cobertos)
+    return cobertura, precisao, excesso
+
+
+def buscar_ocupacao_por_grupos(grupos, ocupacoes=None, limite=5):
+    """Ranqueia ocupações sem contar variantes de um mesmo conceito como evidências separadas.
+
+    A ordenação prioriza cobertura de conceitos distintos, precisão dos tokens substantivos do título,
+    menos tokens substantivos não cobertos, vínculos RAIS (`n`) e, por fim, código CBO crescente.
     """
     ocupacoes = carregar_ocupacoes() if ocupacoes is None else ocupacoes
-    palavras = [p for p in _normalizar(termo).split() if p not in PALAVRAS_VAZIAS]
-    if not palavras:
+    grupos = _normalizar_grupos(grupos)
+    if not grupos:
         return []
-    nomes = ocupacoes["cbo_nome"].map(_normalizar)
-    acertos = sum(nomes.str.contains(p, regex=False).astype(int) for p in palavras)
-    achadas = ocupacoes.assign(acertos=acertos)
-    achadas = achadas[achadas["acertos"] > 0].sort_values(["acertos", "n"], ascending=False)
-    return achadas.head(limite)[["cbo", "cbo_nome", "cbo_familia", "cbo_familia_nome"]].to_dict("records")
+    pontuadas = []
+    for ocupacao in ocupacoes.to_dict("records"):
+        cobertura, precisao, excesso = _pontuar_ocupacao(ocupacao["cbo_nome"], grupos)
+        if cobertura:
+            pontuadas.append((
+                -cobertura, -precisao, excesso, -int(ocupacao["n"]), str(ocupacao["cbo"]), ocupacao,
+            ))
+    pontuadas.sort(key=lambda item: item[:5])
+    colunas = ["cbo", "cbo_nome", "cbo_familia", "cbo_familia_nome"]
+    return [{coluna: ocupacao[coluna] for coluna in colunas} for *_, ocupacao in pontuadas[:limite]]
 
 
 def _recorte(tabela, familia, uf):
