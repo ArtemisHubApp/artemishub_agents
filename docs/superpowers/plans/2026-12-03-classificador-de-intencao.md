@@ -62,9 +62,9 @@
 
 Se a #85 já criou o destino `perguntar` e a mensagem de cargo e UF, reaproveite-os em vez de criar outros; a precedência abaixo prevalece.
 
-Precedência, do primeiro que valer: `curriculo` com `tem_curriculo` → `curriculo`; `curriculo` sem → `anexar_curriculo`; `negociacao` → `negociacao`; `salario` sem `cargo_reconhecido` → `perguntar`; `salario` ou `direitos` → `consulta`; senão `fora_de_escopo`.
+Precedência, do primeiro que valer: `curriculo` com `tem_curriculo` → `curriculo`; `curriculo` sem → `anexar_curriculo`; `negociacao` → `negociacao`; `salario` sem `cargo_reconhecido` e sem `direitos` nos assuntos → `perguntar` (pergunta mista segue o fluxo normal, como na #85); `salario` ou `direitos` → `consulta`; senão `fora_de_escopo`.
 
-- [ ] **Passo 1:** testes `test_curriculo_vence_salario_com_curriculo_anexado`, `test_curriculo_sem_anexo_pede_anexar`, `test_negociacao_vai_para_o_gancho`, `test_salario_sem_cargo_pergunta`, `test_direitos_sem_cargo_consulta`, `test_salario_e_direitos_com_cargo_consulta`, `test_outro_e_fora_de_escopo`, `test_negociacao_vence_salario`.
+- [ ] **Passo 1:** testes `test_curriculo_vence_salario_com_curriculo_anexado`, `test_curriculo_sem_anexo_pede_anexar`, `test_negociacao_vai_para_o_gancho`, `test_salario_sem_cargo_pergunta`, `test_direitos_sem_cargo_consulta`, `test_salario_e_direitos_com_cargo_consulta`, `test_salario_e_direitos_sem_cargo_consulta`, `test_outro_e_fora_de_escopo`, `test_negociacao_vence_salario`.
 - [ ] **Passo 2:** rodar e ver falhar.
 - [ ] **Passo 3:** implementar `decidir_destino` (função pura) e as duas mensagens.
 - [ ] **Passo 4:** rodar e ver passar.
@@ -97,6 +97,8 @@ Precedência, do primeiro que valer: `curriculo` com `tem_curriculo` → `curric
 - Produz: `construir_grafo(buscador, consulta, redator, rastreador=None, memoria=None, classificador: ClassificadorDeIntencao | None = None, modo: ModoIntencao = "desligada")`; `responder(grafo, pergunta, config=None, sessao=None, lembranca=None, historico: Sequence[str] = (), tem_curriculo: bool = False)`; novos campos do `Estado`: `leitura: Leitura`, `historico: list[str]`, `tem_curriculo: bool`, `destino: Destino`.
 - Consome: `leitura_das_regras`, `decidir_destino`, a porta e as mensagens das Tarefas 1 a 3.
 
+**Estado atual (#85, já na base):** o `orquestrador` já tem o desvio "perguntar": quando `intencao.salario and not intencao.direitos and not familia`, devolve `pergunta_ao_usuario`, `pergunta_pendente`, `salario_a_lembrar` e `validacao=Validacao(True)`, e `rotear_entrada` e `resposta` já tratam `pergunta_ao_usuario`; o salário lembrado só é reusado na consulta com a mesma família de ocupação ou com `pergunta_pendente`. Preserve tudo isso: os testes da #85 continuam passando sem alteração. O `destino` novo é calculado por `decidir_destino` a partir da `leitura` e do `familia` achado; o desvio atual vira o destino `perguntar`, sem mudar texto, estado nem lembrança.
+
 Fluxo: `START → guardrail → classificar → orquestrador → (pesquisa ∥ analise_dados | resposta)`. O nó `guardrail` é o trecho atual do começo de `orquestrador`; bloqueio vai direto à `resposta`. `classificar`: modo `desligada` ou sem classificador → `leitura_das_regras`; `ligada` → leitura do LLM, ou das regras se vier `None`; `sombra` → usa as regras e registra no trace (etapa `classificar-intencao`, tipo `evaluator`) a leitura do LLM e se `assuntos`, `cargo` e `uf` divergem. O `orquestrador` confere `leitura.cargo` na CBO (`buscar_ocupacao_por_grupos`; cargo não achado não vira ocupação), herda da lembrança como hoje, calcula `cargo_reconhecido` e `decidir_destino`. A conditional edge tem mapa explícito e ramo de reserva `resposta`. Os destinos `curriculo`, `anexar_curriculo`, `negociacao` e `perguntar` terminam em `resposta`; `curriculo` devolve o marcador no estado (`destino == "curriculo"`) sem texto.
 
 - [ ] **Passo 1:** testes em `test_grafo_intencao.py` com `ClassificadorFake` (devolve a `Leitura` ou `None`): `test_gria_e_erro_de_digitacao_com_llm` ("sou dev e ganho 5000, eh justo?" com leitura `cargo="desenvolvedor de sistemas"`, `salario` → consulta e UF `BR`), `test_desligada_nao_chama_o_classificador`, `test_ligada_com_none_cai_nas_regras`, `test_sombra_responde_igual_as_regras_e_registra_divergencia`, `test_guardrail_nao_chama_o_classificador`, `test_cargo_inventado_e_descartado_pela_cbo`, `test_competencias_com_curriculo_marca_destino_curriculo`, `test_competencias_sem_curriculo_pede_anexar`, `test_negociacao_responde_mensagem_do_gancho`, `test_salario_sem_cargo_pergunta_sem_redator_e_sem_dados_da_rais` (o `RedatorFake` não é chamado; `dados_salariais` é `None`), `test_valor_inesperado_de_destino_cai_em_resposta`, `test_injecao_na_pergunta_nao_muda_destino` (leitura fixa; a pergunta com instrução embutida segue o destino da leitura), `test_historico_chega_ao_classificador`. Os testes antigos de `test_grafo.py` devem continuar passando sem alteração (modo `desligada`).
@@ -105,21 +107,22 @@ Fluxo: `START → guardrail → classificar → orquestrador → (pesquisa ∥ a
 - [ ] **Passo 4:** `uv run pytest -q` completo → tudo passa.
 - [ ] **Passo 5:** commit `feat: nó classificar e roteamento por destinos no grafo (#86)`.
 
-### Task 5: lembrança com `pergunta_pendente`, contrato e API
+### Task 5: API usa histórico e o marcador `curriculo`
+
+A lembrança (`pergunta_pendente`, `salario_informado`), o schema e a variável `ARTEMIS_LEMBRANCA_ESTENDIDA` já foram feitos na #85; esta tarefa não muda o schema.
 
 **Arquivos:**
-- Modificar: `src/agentes/domain/modelos.py` (`Lembranca.pergunta_pendente: Literal["cargo", "uf", "cargo_uf"] | None = None`)
-- Modificar: `contratos/responder.v1.schema.json` (campo opcional em `lembranca`, fora de `required`), `src/agentes/adapters/api.py` (`_Lembranca`, `responder_com_grafo`, `Pedido.historico` passa a ser usado, `tem_curriculo`, marcador `curriculo`), `src/agentes/application/grafo.py` (`_lembrar` grava `pergunta_pendente` quando o destino é `perguntar`)
-- Testar: `tests/agentes/test_api_responder.py`, `tests/agentes/test_memoria.py`
+- Modificar: `src/agentes/adapters/api.py` (`responder_com_grafo`, `_resposta_do_curriculo`; `Pedido.historico` deixa de ser "validado, ainda não usado")
+- Testar: `tests/agentes/test_api_responder.py`
 
 **Interfaces:**
-- Consome: `Destino`, `Estado.destino`. Produz: pedido e resposta com `lembranca.pergunta_pendente` (opcional). Não é compatível com o backend atual (`extra="forbid"` na resposta): a API só emite os campos novos com `ARTEMIS_LEMBRANCA_ESTENDIDA` ligada, criada na #85.
+- Consome: `responder(..., historico, tem_curriculo)` e `Estado.destino` da Tarefa 4; `analisar_curriculo` existente.
 
-- [ ] **Passo 1:** testes `test_schema_aceita_lembranca_sem_pergunta_pendente`, `test_schema_aceita_pergunta_pendente_valida`, `test_schema_recusa_pergunta_pendente_desconhecida`, `test_pedido_aceita_pergunta_pendente`, `test_perguntar_grava_pergunta_pendente_na_lembranca_sem_salario`, `test_marcador_curriculo_roda_analise_na_api` (o grafo termina com `destino == "curriculo"` e a API chama `analisar_curriculo`; o texto do currículo não aparece no estado), `test_curriculo_nao_chega_ao_classificador`, `test_historico_vira_perguntas_anteriores_da_usuaria`.
+- [ ] **Passo 1:** testes `test_marcador_curriculo_roda_analise_na_api` (o grafo termina com `destino == "curriculo"` e a API chama `analisar_curriculo`; o texto do currículo não aparece no estado), `test_curriculo_nao_chega_ao_classificador`, `test_sem_curriculo_anexado_pede_para_anexar`, `test_historico_vira_perguntas_anteriores_da_usuaria` (só as perguntas da usuária, no máximo 3, sem as respostas da Artemis), `test_pergunta_sobre_competencias_com_salario_analisa_o_curriculo`, `test_desligada_mantem_o_desvio_atual_do_curriculo` (com `INTENCAO_LLM` desligada o resultado é o mesmo de hoje).
 - [ ] **Passo 2:** rodar e ver falhar.
-- [ ] **Passo 3:** implementar. `_resposta_do_curriculo` deixa de decidir por `pede_analise`: a API roda o grafo com `tem_curriculo=True` e, se `estado["destino"] == "curriculo"`, chama `analisar_curriculo` e monta a resposta como hoje. `pede_analise` passa a ser usado só pela leitura por regras (reserva).
+- [ ] **Passo 3:** implementar. `_resposta_do_curriculo` deixa de decidir por `pede_analise` antes do grafo: a API roda o grafo com `tem_curriculo=True` e, se `estado["destino"] == "curriculo"`, chama `analisar_curriculo` e monta a resposta como hoje. `pede_analise` passa a ser usado só pela leitura por regras (reserva), que também marca `curriculo` quando a pergunta fala de competências com currículo anexado.
 - [ ] **Passo 4:** `uv run pytest -q` → passa.
-- [ ] **Passo 5:** commit `feat: pergunta pendente na lembrança e currículo pelo marcador do grafo (#86)`. No PR, abrir issue de acompanhamento no `artemishub_backend` para guardar e devolver o campo, e fazer o teste de contrato do lado dele.
+- [ ] **Passo 5:** commit `feat: currículo pelo marcador do grafo e histórico no classificador (#86)`. No PR, citar o backend#39 (campos novos da lembrança) como dependência para ligar `ARTEMIS_LEMBRANCA_ESTENDIDA`.
 
 ### Task 6: avaliação antes e depois
 
