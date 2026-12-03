@@ -61,6 +61,8 @@ _PALAVRAS_DA_PERGUNTA = {
     "geralmente", "normalmente", "hoje", "hj", "dia", "atualmente", "agora", "essa", "esse", "isso", "nessa",
     "nesse", "ganhar", "paga", "pagam", "vale", "pena", "mercado", "brasil", "quando", "comeco", "inicio",
     "iniciante", "junior", "pleno", "senior", "tem", "ter", "tenho", "anos", "ano",
+    # abreviações e escrita de chat
+    "eh", "vc", "vcs", "pq", "tbm", "tb", "qto", "qnt", "ta",
 }
 
 _CONVERSA_LONGAS = sorted(p for p in _PALAVRAS_DA_PERGUNTA if len(p) >= 5)

@@ -116,3 +116,15 @@ def test_grupos_de_ocupacao_preservam_origem_das_variantes(pergunta, grupos):
     assert callable(extrair_grupos), "a extração ainda não preserva grupos de variantes"
 
     assert extrair_grupos(pergunta) == grupos
+
+
+@pytest.mark.parametrize("abreviacao", ["eh", "vc", "pq", "tbm", "qto", "ta"])
+def test_abreviacoes_de_conversa_nao_entram_no_termo(abreviacao):
+    termo = termo_de_ocupacao(f"{abreviacao} quanto ganha uma analista de dados?")
+    assert abreviacao not in termo.split()
+
+
+def test_sou_dev_e_ganho_5000_eh_justo_e_pergunta_de_salario():
+    pergunta = "sou dev e ganho 5000, eh justo?"
+    assert interpretar(pergunta).salario
+    assert "eh" not in termo_de_ocupacao(pergunta).split()
