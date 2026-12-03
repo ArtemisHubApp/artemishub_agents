@@ -72,6 +72,8 @@ _CONVERSA_LONGAS = sorted(p for p in _PALAVRAS_DA_PERGUNTA if len(p) >= 5)
 _DESENVOLVIMENTO_DE_SISTEMAS: GruposDeOcupacao = (("desenvolvimento",), ("sistemas",))
 _APELIDOS_DE_DEV = {"dev", "devs"}
 _DESENVOLVEDOR = {"desenvolvedor", "desenvolvedora", "desenvolvedores", "desenvolvedoras"}
+# "desenvolvedor(a) de sistemas/software" é o mesmo que "dev" (na CBO cairia em técnico, 3171)
+_DE_SISTEMAS = {"sistema", "sistemo", "sistemas", "software", "softwares"}
 
 
 def _sem_acento(texto: str) -> str:
@@ -176,8 +178,10 @@ def _grupos_sem_apelidos(pergunta: str) -> GruposDeOcupacao:
 
 
 def _aplicar_apelidos(grupos: GruposDeOcupacao) -> GruposDeOcupacao:
-    """"dev" vira desenvolvimento de sistemas; "desenvolvedor(a)" também, se for a única palavra de ocupação."""
+    """"dev" vira desenvolvimento de sistemas; "desenvolvedor(a)" também, sozinho ou "de sistemas/software"."""
     palavras = {palavra for grupo in grupos for palavra in grupo}
+    if palavras & _DESENVOLVEDOR and palavras <= _DESENVOLVEDOR | _APELIDOS_DE_DEV | _DE_SISTEMAS:
+        return _DESENVOLVIMENTO_DE_SISTEMAS
     if palavras and palavras <= _DESENVOLVEDOR | _APELIDOS_DE_DEV:
         return _DESENVOLVIMENTO_DE_SISTEMAS
     return tuple(g for grupo in grupos for g in (_DESENVOLVIMENTO_DE_SISTEMAS if grupo[0] in _APELIDOS_DE_DEV

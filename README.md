@@ -12,7 +12,7 @@ Proposta inicial, a ser refinada pela equipe:
 
 | Agente | Papel |
 |---|---|
-| **Orquestrador** | Entende a solicitação, decide quais agentes acionar e consolida a resposta final. |
+| **Orquestrador** | Escolhe o destino da pergunta por uma tabela em código, decide quais agentes acionar e consolida a resposta final. O LLM só classifica a intenção (opcional, `INTENCAO_LLM`); quem decide é o código. |
 | **Perfil e currículo** | Extrai competências, experiências e pontos fortes a partir do currículo. |
 | **Inteligência salarial** | Fornece referências de remuneração e dados sobre desigualdade salarial. |
 | **Oportunidades** | Recomenda vagas e caminhos de carreira alinhados ao perfil. |
@@ -39,7 +39,10 @@ docker build -f leitor.Dockerfile -t artemis-leitor .              # imagem isol
 
 ```mermaid
 flowchart LR
-    BE[artemishub_backend] --> ORQ[Orquestrador]
+    BE[artemishub_backend] --> GR[Guardrail]
+    GR --> CLA[Classificador de intenção]
+    CLA --> ORQ[Orquestrador]
+    CLA -.-> LLM
     ORQ --> A1[Agentes especialistas]
     A1 --> RAG[artemishub_rag]
     A1 --> LLM[(Provedor de LLM)]
@@ -88,6 +91,12 @@ uv run dvc pull data/processed/rais_stem_2025_brasil.parquet.dvc data/processed/
 ```
 
 Para reproduzir as tabelas agregadas de 2025, execute `uv run python -m src.salarios gerar --ano 2025`. Nunca grave credenciais em `.dvc/config` nem as versione.
+
+### Classificador de intenção
+
+A chave `INTENCAO_LLM` da API escolhe como a pergunta é lida: `desligada` (padrão, só regras), `sombra` (o LLM lê e o rastreio guarda a divergência, mas a resposta segue as regras; cada pedido espera o LLM até 8 s, então não use na demonstração) ou `ligada` (o LLM lê; qualquer falha cai nas regras). Valor desconhecido vale `desligada`. O prompt `artemis/intencao` mora só no Langfuse (label de `LANGFUSE_PROMPT_LABEL`; teste em `staging`, `production` só depois da avaliação), nunca no repo. Contrato, tabela de destinos e avaliação (`avaliacao/intencao/`): [docs/multiagentes.md](docs/multiagentes.md#leitura-da-intenção).
+
+Outra chave da API: `ARTEMIS_LEMBRANCA_ESTENDIDA` (ver acima).
 
 ### Modelo salarial (baseline)
 

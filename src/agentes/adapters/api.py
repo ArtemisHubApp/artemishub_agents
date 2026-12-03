@@ -22,6 +22,7 @@ from starlette.concurrency import run_in_threadpool
 
 from src.agentes.adapters.llm import RedatorPadrao, redator_de_ambiente
 from src.agentes.adapters.llm_curriculo import analista_de_ambiente
+from src.agentes.adapters.llm_intencao import classificador_de_ambiente
 from src.agentes.adapters.rag_pacote import BuscadorArtemisRag
 from src.agentes.adapters.rastreio import (
     AMBIENTES_DA_API,
@@ -35,8 +36,7 @@ from src.agentes.application.curriculo import AnalistaDeCurriculo, analisar_curr
 from src.agentes.application.grafo import TEMA_IGUALDADE, Estado, construir_grafo
 from src.agentes.application.portas import FonteIndisponivel, RastreadorNulo
 from src.agentes.demo import carregar_ambiente
-from src.agentes.domain.curriculo import pede_analise
-from src.agentes.domain.guardrail import verificar_entrada
+from src.agentes.domain.leitura import modo_de_ambiente
 from src.agentes.domain.modelos import Lembranca
 from src.agentes.domain.resposta import cortar_resposta
 
@@ -44,6 +44,7 @@ MAX_CORPO = 256 * 1024
 MAX_RESPOSTA = 20_000
 MAX_SIMULTANEOS = 4
 TOKEN_MINIMO = 16
+ESPERA_AQUECIMENTO_S = 30  # o classificador já tem o limite de 8 s; isto só protege a subida
 LLM_LIMITE_S = 20  # o backend desiste em 60 s e a Validação pode pedir um segundo rascunho
 
 log = logging.getLogger(__name__)
@@ -88,22 +89,22 @@ class _Curriculo(_Contrato):
 class Pedido(_Contrato):
     pergunta: Annotated[Texto, Field(min_length=1, max_length=1000)]
     sessao: Annotated[Texto, Field(min_length=1, max_length=200)]
-    historico: Annotated[list[_Troca], Field(max_length=3)]  # validado, ainda não usado
+    historico: Annotated[list[_Troca], Field(max_length=3)]  # só as perguntas dela vão ao classificador
     lembranca: _Lembranca | None
     nome: Annotated[Texto, Field(max_length=80)] | None = None  # ainda não usado
     usuaria_ref: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")] | None = None
-    curriculo: _Curriculo | None = None  # só usado em pergunta sobre ele; nunca entra no grafo nem no Langfuse
+    curriculo: _Curriculo | None = None  # só a análise o lê; ao grafo vai só o booleano
 
 
 Responder = Callable[[Pedido], "tuple[Estado, str | None] | dict[str, Any]"]
 
 
-def _resposta_do_curriculo(pedido: Pedido, analista: AnalistaDeCurriculo | None,
-                           rastreador: LangfuseRastreador | RastreadorNulo) -> dict[str, Any] | None:
-    """None quando a pergunta não é sobre o currículo (ou é barrada pelo guardrail): segue pelo grafo."""
-    curriculo = pedido.curriculo
-    if not curriculo or verificar_entrada(pedido.pergunta) or not pede_analise(pedido.pergunta):
-        return None
+def _resposta_do_curriculo(pedido: Pedido, curriculo: _Curriculo, analista: AnalistaDeCurriculo | None,
+                           rastreador: LangfuseRastreador | RastreadorNulo) -> dict[str, Any]:
+    """Roda a análise do currículo anexado e monta a resposta; só o código da API vê o texto dele.
+
+    `trace_id` fica None, como sempre foi nesta resposta: o trace do grafo não tem a análise (ela roda fora dele).
+    """
     analise = analisar_curriculo(analista, rastreador, pedido.pergunta, curriculo.texto, curriculo.objetivo)
     return {"resposta": cortar_resposta(_limpo(analise.texto), MAX_RESPOSTA), "aprovada": analise.aprovada,
             "bloqueada": False, "fora_de_escopo": False, "lembranca": None, "trace_id": None,
@@ -113,14 +114,17 @@ def _resposta_do_curriculo(pedido: Pedido, analista: AnalistaDeCurriculo | None,
 def responder_com_grafo(grafo: Any, rastreador: LangfuseRastreador | RastreadorNulo, contexto: dict[str, str],
                         analista: AnalistaDeCurriculo | None = None) -> Responder:
     def responder(pedido: Pedido) -> tuple[Estado, str | None] | dict[str, Any]:
-        if (pronta := _resposta_do_curriculo(pedido, analista, rastreador)) is not None:
-            return pronta
         lembranca = None
         if pedido.lembranca:
             campos = pedido.lembranca.model_dump()
             lembranca = Lembranca(**{**campos, "uf": campos["uf"] or "BR"})
-        return rastrear_para_api(rastreador, grafo, pedido.pergunta, contexto, sessao=pedido.sessao,
-                                 lembranca=lembranca, usuaria_ref=pedido.usuaria_ref)
+        anteriores = [troca.pergunta for troca in pedido.historico]  # só as dela; o grafo guarda as últimas
+        estado, trace_id = rastrear_para_api(rastreador, grafo, pedido.pergunta, contexto, sessao=pedido.sessao,
+                                             lembranca=lembranca, usuaria_ref=pedido.usuaria_ref,
+                                             historico=anteriores, tem_curriculo=pedido.curriculo is not None)
+        if pedido.curriculo is not None and not estado.get("bloqueio") and estado.get("destino") == "curriculo":
+            return _resposta_do_curriculo(pedido, pedido.curriculo, analista, rastreador)
+        return estado, trace_id
 
     return responder
 
@@ -218,13 +222,36 @@ def _rag_responde(buscador: BuscadorArtemisRag) -> bool:
     return True
 
 
+def _aquecer_classificador(classificador: Any) -> bool:
+    """Primeira chamada na subida: a conexão fria e o prompt do Langfuse levam ~10 s, acima do limite de 8 s.
+
+    Nunca levanta; o log leva só o tipo do erro. A espera máxima é `ESPERA_AQUECIMENTO_S`.
+    """
+    resultado: list[bool] = []
+
+    def chamar() -> None:
+        try:
+            resultado.append(classificador.classificar("oi", [], None) is not None)
+        except Exception as erro:  # a mensagem pode citar texto: só o tipo vai para o log
+            log.warning("Classificador de intenção indisponível na partida: %s", type(erro).__name__)
+
+    fio = threading.Thread(target=chamar, daemon=True)
+    fio.start()
+    fio.join(ESPERA_AQUECIMENTO_S)
+    return bool(resultado and resultado[0])
+
+
 def montar_app() -> FastAPI:
     carregar_ambiente()
     token = os.getenv("ARTEMIS_AGENTS_TOKEN", "")
     rastreador = criar_rastreador(aceitos=AMBIENTES_DA_API)  # antes do redator: define o ambiente do Langfuse
     redator = redator_de_ambiente(timeout=LLM_LIMITE_S, tentativas_extras=0)
     buscador = BuscadorArtemisRag.de_ambiente()
-    grafo = construir_grafo(buscador, ConsultaRais(), redator, rastreador)
+    modo = modo_de_ambiente(os.getenv("INTENCAO_LLM"))
+    classificador = classificador_de_ambiente(modo)
+    if classificador is not None:
+        _aquecer_classificador(classificador)
+    grafo = construir_grafo(buscador, ConsultaRais(), redator, rastreador, classificador=classificador, modo=modo)
     usa_llm = not isinstance(redator, RedatorPadrao)
     contexto = {
         "interface": "api",
@@ -232,6 +259,7 @@ def montar_app() -> FastAPI:
         "modelo": os.getenv("LLM_MODEL", "") if usa_llm else "rascunho-padrao",
         "rag": "pacote-parcial" if buscador.parcial else "pacote",
         "prompt_label": os.getenv("LANGFUSE_PROMPT_LABEL", "production"),
+        "intencao_modo": modo,
     }
     rastreio = isinstance(rastreador, LangfuseRastreador)
     saude = {"rag": _rag_responde(buscador), "llm": usa_llm, "rastreio": rastreio}
