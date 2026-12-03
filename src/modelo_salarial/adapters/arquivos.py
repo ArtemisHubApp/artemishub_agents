@@ -1,0 +1,53 @@
+"""Leitura do parquet da RAIS, da configuração, da tabela de anos de estudo e do md5 do `.dvc`."""
+
+from __future__ import annotations
+
+import re
+import tomllib
+from pathlib import Path
+
+import pandas as pd
+
+from src.modelo_salarial.domain.modelos import ConfiguracaoPreparo
+
+RAIZ = Path(__file__).resolve().parents[3]
+CONFIGURACAO = RAIZ / "config" / "modelo_salarial.toml"
+ANOS_ESTUDO = RAIZ / "config" / "anos_estudo.csv"
+
+COLUNAS = [
+    "cbo", "uf", "escolaridade_codigo", "idade", "tempo_emprego_meses", "cnae_classe", "tamanho_estabelecimento",
+    "horas_contratuais", "remuneracao_media", "sexo", "raca_cor",
+]
+
+
+def ler_rais(caminho: Path) -> pd.DataFrame:
+    return pd.read_parquet(caminho, columns=COLUNAS)
+
+
+def ler_anos_estudo(caminho: Path = ANOS_ESTUDO) -> dict[int, int]:
+    tabela = pd.read_csv(caminho)
+    return dict(zip(tabela["escolaridade_codigo"].astype(int), tabela["anos_estudo"].astype(int), strict=True))
+
+
+def ler_configuracao(caminho: Path = CONFIGURACAO) -> tuple[ConfiguracaoPreparo, str, str]:
+    """Devolve a configuração do preparo, o nome do experimento e a URI padrão do MLflow."""
+    with caminho.open("rb") as arquivo:
+        bruto = tomllib.load(arquivo)
+    preparo, divisao, mlflow = bruto["preparo"], bruto["divisao"], bruto["mlflow"]
+    config = ConfiguracaoPreparo(
+        horas_minimas=preparo["horas_minimas"],
+        n_minimo=preparo["n_minimo"],
+        proporcao_treino=divisao["treino"],
+        proporcao_calibracao=divisao["calibracao"],
+        proporcao_teste=divisao["teste"],
+        semente=divisao["semente"],
+    )
+    return config, mlflow["experimento"], mlflow["uri_padrao"]
+
+
+def md5_do_dvc(caminho: Path) -> str:
+    """Lê o md5 do arquivo `.dvc`, que identifica a versão dos dados usada no experimento."""
+    encontrado = re.search(r"md5:\s*([0-9a-fA-F]+)", caminho.read_text(encoding="utf-8"))
+    if not encontrado:
+        raise ValueError(f"Nenhuma linha md5 em {caminho}")
+    return encontrado.group(1)
