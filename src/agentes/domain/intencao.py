@@ -67,6 +67,12 @@ _PALAVRAS_DA_PERGUNTA = {
 
 _CONVERSA_LONGAS = sorted(p for p in _PALAVRAS_DA_PERGUNTA if len(p) >= 5)
 
+# Apelidos que a CBO não conhece. "dev" é sempre desenvolvimento de sistemas; "desenvolvedor(a)" sozinho também
+# (na CBO cai em "Desenvolvedor de multimídia"), mas com outra palavra ("desenvolvedor web") a ocupação é a citada.
+_DESENVOLVIMENTO_DE_SISTEMAS: GruposDeOcupacao = (("desenvolvimento",), ("sistemas",))
+_APELIDOS_DE_DEV = {"dev", "devs"}
+_DESENVOLVEDOR = {"desenvolvedor", "desenvolvedora", "desenvolvedores", "desenvolvedoras"}
+
 
 def _sem_acento(texto: str) -> str:
     return unicodedata.normalize("NFKD", texto).encode("ascii", "ignore").decode().lower()
@@ -134,6 +140,8 @@ def termo_de_ocupacao(pergunta: str) -> str:
     termos = [forma for p in palavras
               if p not in _PALAVRAS_DA_PERGUNTA and p not in siglas and not _parece_palavra_de_conversa(p)
               for forma in _formas(p)]
+    if termos and set(termos) <= _DESENVOLVEDOR | _APELIDOS_DE_DEV:
+        return " ".join(forma for grupo in _DESENVOLVIMENTO_DE_SISTEMAS for forma in grupo)
     return " ".join(termos)
 
 
@@ -159,7 +167,16 @@ def grupos_de_ocupacao(pergunta: str) -> GruposDeOcupacao:
         if chave not in vistos:
             grupos.append(variantes)
             vistos.add(chave)
-    return tuple(grupos)
+    return _aplicar_apelidos(tuple(grupos))
+
+
+def _aplicar_apelidos(grupos: GruposDeOcupacao) -> GruposDeOcupacao:
+    """"dev" vira desenvolvimento de sistemas; "desenvolvedor(a)" também, se for a única palavra de ocupação."""
+    palavras = {palavra for grupo in grupos for palavra in grupo}
+    if palavras and palavras <= _DESENVOLVEDOR | _APELIDOS_DE_DEV:
+        return _DESENVOLVIMENTO_DE_SISTEMAS
+    return tuple(g for grupo in grupos for g in (_DESENVOLVIMENTO_DE_SISTEMAS if grupo[0] in _APELIDOS_DE_DEV
+                                                  else (grupo,)))
 
 
 def conceitos_da_comparacao(pergunta: str) -> GruposDeOcupacao:

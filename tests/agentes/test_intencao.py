@@ -3,7 +3,13 @@
 import pytest
 
 import src.agentes.domain.intencao as intencao_module
-from src.agentes.domain.intencao import extrair_salario, extrair_uf, interpretar, termo_de_ocupacao
+from src.agentes.domain.intencao import (
+    extrair_salario,
+    extrair_uf,
+    grupos_de_ocupacao,
+    interpretar,
+    termo_de_ocupacao,
+)
 from src.agentes.domain.modelos import Intencao
 
 
@@ -31,7 +37,7 @@ def test_intencao_quanto_sozinho_nao_e_salario(pergunta, intencao):
 
 
 @pytest.mark.parametrize("texto, termo", [
-    ("Quanto ganha uma desenvolvedora em SP?", "desenvolvedor"),
+    ("Quanto ganha uma pesquisadora em SP?", "pesquisador"),
     ("Sou engenheira de software", "engenheiro software"),
     ("quanto ganha uma programadora", "programador"),
     ("quanto ganha uma analista de sistemas", "analista sistemas"),
@@ -128,3 +134,18 @@ def test_sou_dev_e_ganho_5000_eh_justo_e_pergunta_de_salario():
     pergunta = "sou dev e ganho 5000, eh justo?"
     assert interpretar(pergunta).salario
     assert "eh" not in termo_de_ocupacao(pergunta).split()
+
+
+def test_dev_aponta_para_desenvolvimento_de_sistemas():
+    assert grupos_de_ocupacao("sou dev em SP") == (("desenvolvimento",), ("sistemas",))
+    assert "dev" not in termo_de_ocupacao("sou dev em SP").split()
+
+
+@pytest.mark.parametrize("pergunta", ["sou desenvolvedora em SP", "quanto ganha um desenvolvedor?"])
+def test_desenvolvedor_sozinho_aponta_para_desenvolvimento_de_sistemas(pergunta):
+    assert grupos_de_ocupacao(pergunta) == (("desenvolvimento",), ("sistemas",))
+
+
+def test_desenvolvedor_web_mantem_a_ocupacao_original():
+    grupos = grupos_de_ocupacao("quanto ganha uma desenvolvedora web?")
+    assert [g[0] for g in grupos] == ["desenvolvedora", "web"]
