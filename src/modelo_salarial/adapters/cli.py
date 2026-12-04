@@ -72,7 +72,8 @@ def _parser() -> argparse.ArgumentParser:
     estimar.add_argument("--setor", help="divisão da CNAE, 2 dígitos (ex.: 62)")
     estimar.add_argument("--porte", help="faixa de tamanho do estabelecimento na RAIS (ex.: 05)")
     estimar.add_argument("--mes", help="mês de referência do IPCA, AAAA-MM (padrão: o último da tabela)")
-    estimar.add_argument("--pasta-modelo", type=Path, help="padrão: models/faixa_salarial_2025")
+    estimar.add_argument("--ano", type=int, default=2025, help="ano da RAIS do modelo (padrão: 2025)")
+    estimar.add_argument("--pasta-modelo", type=Path, help="padrão: models/faixa_salarial_<ano>")
     return parser
 
 
@@ -136,6 +137,7 @@ def _treinar(argumentos: argparse.Namespace) -> None:
         versao_dados=versao,
         referencia=ler_referencia(),
         amostra_treino=argumentos.amostra_treino,
+        ano=argumentos.ano,
     )
     pasta = argumentos.pasta_modelo or RAIZ / "models" / f"faixa_salarial_{argumentos.ano}"
     salvar_pacote(r.pacote, pasta)
@@ -162,6 +164,14 @@ def _treinar(argumentos: argparse.Namespace) -> None:
 
 
 def _estimar(argumentos: argparse.Namespace) -> None:
+    """Entrada inválida (CBO, UF, escolaridade, mês, pasta) mostra só a mensagem, sem o rastro do Python."""
+    try:
+        _mostrar_estimativa(argumentos)
+    except (ValueError, FileNotFoundError) as erro:
+        raise SystemExit(f"Erro: {erro}") from None
+
+
+def _mostrar_estimativa(argumentos: argparse.Namespace) -> None:
     from src.modelo_salarial.adapters.armazem_modelos import carregar_pacote
     from src.modelo_salarial.application.estimar import estimar_faixa
     from src.modelo_salarial.domain.estimativa import Faixa, Perfil
@@ -176,7 +186,11 @@ def _estimar(argumentos: argparse.Namespace) -> None:
         setor=argumentos.setor,
         porte=argumentos.porte,
     )
-    pacote = carregar_pacote(argumentos.pasta_modelo or RAIZ / "models" / "faixa_salarial_2025")
+    pasta = argumentos.pasta_modelo or RAIZ / "models" / f"faixa_salarial_{argumentos.ano}"
+    pacote = carregar_pacote(pasta)
+    ano_do_modelo = int(pacote.metadados["ano"])
+    if argumentos.pasta_modelo is None and ano_do_modelo != argumentos.ano:
+        raise ValueError(f"O modelo em {pasta} foi treinado com a RAIS {ano_do_modelo}, não {argumentos.ano}.")
     e = estimar_faixa(pacote, perfil, ler_ipca(), mes_referencia=argumentos.mes)
 
     def faixa(f: Faixa) -> str:
@@ -189,15 +203,20 @@ def _estimar(argumentos: argparse.Namespace) -> None:
     vinculos = _br(f"{e.n_vinculos_recorte:,}")
     print(f"Valores de {e.mes_referencia} corrigidos pelo IPCA, base de 40 h por semana")
     print(f"Base: {vinculos} vínculos dessa profissão nesse estado na RAIS {e.ano} (treino)\n")
+    horas = _br(f"{perfil.horas_semanais:g}") if perfil.horas_semanais else None
     print(f"Faixa para negociar: {faixa(e.referencia)}")
     if e.referencia_na_jornada:
-        print(f"Na sua jornada de {_br(f'{perfil.horas_semanais:g}')} h: {faixa(e.referencia_na_jornada)}")
+        print(f"Na sua jornada de {horas} h: {faixa(e.referencia_na_jornada)}")
 
     referencia = (e.grupo_referencia.sexo, e.grupo_referencia.raca)
     grupo = GRUPOS.get(referencia, " ".join(referencia))
     print("\nDetalhes")
     print(f"  Referência ({grupo}, mesmo perfil): {faixa(e.referencia)}")
     print(f"  Mercado (mulheres, mesmo perfil):   {faixa(e.mercado)}")
+    if e.referencia_na_jornada and e.mercado_na_jornada:  # as duas na mesma base, para comparar
+        print(f"  Na sua jornada de {horas} h:")
+        print(f"    Referência: {faixa(e.referencia_na_jornada)}")
+        print(f"    Mercado:    {faixa(e.mercado_na_jornada)}")
     print(f"  A referência passa o mercado em {_br(f'{e.diferenca:.1%}')} no meio da faixa.")
     if e.diferenca_bruta_por_raca:
         print(f"  Diferença bruta por raça na família da CBO {perfil.cbo[:4]}, mulheres contra {grupo}:")

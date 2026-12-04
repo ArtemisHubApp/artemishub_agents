@@ -16,7 +16,7 @@ REFERENCIA = GrupoReferencia("masculino", "branca")
 def linhas(n, **campos) -> pd.DataFrame:
     base = {
         "cbo": "212405", "uf": "DF", "sexo": "feminino", "raca_cor": "parda", "salario_hora": 30.0,
-        "cnae_divisao": "62", "tamanho_estabelecimento": "05", "tempo_emprego_meses": 24.0, "horas_contratuais": 40.0,
+        "cnae_divisao": "62", "tamanho_estabelecimento": "05", "tempo_emprego_meses": 24.0,
     }
     return pd.DataFrame([base | campos] * n)
 
@@ -38,7 +38,8 @@ def test_valores_padrao_usam_o_mais_comum_e_a_mediana_por_cbo_uf():
     padrao = valores_padrao(treino)
     linha = padrao.por_cbo_uf.loc[("212405", "DF")]
     assert (linha["cnae_divisao"], linha["tamanho_estabelecimento"]) == ("62", "05")
-    assert linha["tempo_emprego_meses"] == 10.0 and linha["horas_contratuais"] == 40.0 and linha["n"] == 3
+    assert linha["tempo_emprego_meses"] == 10.0 and linha["n"] == 3
+    assert "horas_contratuais" not in linha.index  # sem a jornada, a base é 40 h
     assert padrao.por_cbo.loc["212405", "n"] == 3
     assert padrao.geral["cnae_divisao"] == "62"
 

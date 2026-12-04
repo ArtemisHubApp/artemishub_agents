@@ -120,7 +120,7 @@ uv run python -m src.modelo_salarial estimar --cbo 212405 --uf DF --escolaridade
 uv run mlflow ui --backend-store-uri sqlite:///mlflow.db   # abre os experimentos em http://127.0.0.1:5000 (modo "Model training")
 ```
 
-`treinar --amostra-treino 200000` faz um ensaio rápido. O modelo treinado vai para `models/faixa_salarial_2025/`, e o `estimar` lê de lá; `--horas`, `--tempo-empresa`, `--setor`, `--porte` e `--mes` são opcionais. Sem `MLFLOW_TRACKING_URI` no `.env`, os experimentos ficam em `mlflow.db` e `mlruns/` locais; os três ficam fora do git. Detalhes e resultados: [docs/modelo_salarial.md](docs/modelo_salarial.md).
+`treinar --amostra-treino 200000` faz um ensaio rápido. O modelo treinado vai para `models/faixa_salarial_<ano>/`, e o `estimar` lê de lá (`--ano`, padrão 2025); `--horas`, `--tempo-empresa`, `--setor`, `--porte` e `--mes` são opcionais. Sem `MLFLOW_TRACKING_URI` no `.env`, os experimentos ficam em `mlflow.db` e `mlruns/` locais; os três ficam fora do git. Detalhes e resultados: [docs/modelo_salarial.md](docs/modelo_salarial.md).
 
 O prompt da Análise mora só no Langfuse (`artemis/analise-resposta`, label `production`), nunca no repo. Por isso o LLM só é usado com as chaves do LLM e do Langfuse; sem elas, a Análise usa um rascunho padrão (sem LLM) e não há rastreio, e a demo roda mesmo assim. Detalhes, fluxo e o que aparece no Langfuse: [docs/multiagentes.md](docs/multiagentes.md).
 

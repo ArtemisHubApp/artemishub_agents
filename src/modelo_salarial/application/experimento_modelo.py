@@ -71,6 +71,8 @@ def treinar_e_avaliar(
     versao_dados: str,
     referencia: GrupoReferencia,
     amostra_treino: int | None = None,
+    *,
+    ano: int,
 ) -> ResultadoModelo:
     divisao = preparar(dados, anos_estudo, config)
     treino = divisao.treino
@@ -97,7 +99,7 @@ def treinar_e_avaliar(
         teste["remuneracao_media"],
         MedianaPorRecorte.ajustar(treino, "remuneracao_media", config.n_minimo).prever(teste),
     ).mae
-    # Sem a jornada da usuária, a estimar_faixa vai usar a jornada típica da CBO × UF
+    # Diagnóstico: o erro quando a jornada não é conhecida, usando a jornada típica da CBO × UF no lugar dela
     horas_tipicas = MedianaPorRecorte.ajustar(treino, "horas_contratuais", config.n_minimo).prever(teste)
     mae_sem_jornada = calcular_metricas(
         teste["remuneracao_media"], np.exp(faixa["p50"]) * horas_tipicas * SEMANAS_POR_MES
@@ -111,6 +113,7 @@ def treinar_e_avaliar(
 
     metadados: dict[str, str | int | float] = {
         "modelo": MODELO,
+        "ano": ano,
         "versao_dados": versao_dados,
         "quantis": ",".join(f"{q:g}" for q in config_modelo.quantis),
         "n_treino": len(treino),

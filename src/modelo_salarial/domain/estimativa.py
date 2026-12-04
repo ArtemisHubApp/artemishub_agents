@@ -6,13 +6,14 @@ import math
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import datetime
 
 from src.modelo_salarial.domain.modelos import SEMANAS_POR_MES, GrupoReferencia
 
 HORAS_BASE = 40
 """Os valores mensais saem na base de 40 h por semana, como na página de arquitetura."""
 
-FONTE = "RAIS Vínculos 2025, MTE/PDET"
+FONTE = "RAIS Vínculos {ano}, MTE/PDET"
 
 
 @dataclass(frozen=True)
@@ -29,12 +30,17 @@ class Perfil:
     porte: str | None = None
 
     def __post_init__(self) -> None:
-        if self.experiencia_anos < 0:
-            raise ValueError("A experiência não pode ser negativa.")
-        if self.horas_semanais is not None and not 0 < self.horas_semanais <= 80:
+        # `nan` passaria pelas comparações (com ele, toda comparação é falsa): por isso o isfinite antes
+        if not math.isfinite(self.experiencia_anos) or self.experiencia_anos < 0:
+            raise ValueError("A experiência precisa ser um número de anos, zero ou mais.")
+        if self.horas_semanais is not None and not (
+            math.isfinite(self.horas_semanais) and 1 <= self.horas_semanais <= 80
+        ):
             raise ValueError("A jornada precisa estar entre 1 e 80 horas por semana.")
-        if self.tempo_empresa_anos is not None and self.tempo_empresa_anos < 0:
-            raise ValueError("O tempo de empresa não pode ser negativo.")
+        if self.tempo_empresa_anos is not None and not (
+            math.isfinite(self.tempo_empresa_anos) and self.tempo_empresa_anos >= 0
+        ):
+            raise ValueError("O tempo de empresa precisa ser um número de anos, zero ou mais.")
 
 
 @dataclass(frozen=True)
@@ -86,8 +92,8 @@ class EstimativaFaixa:
     fator_ipca: float
     n_vinculos_recorte: int
     avisos: tuple[str, ...]
-    fonte: str = FONTE
-    ano: int = 2025
+    fonte: str
+    ano: int
 
 
 def mensal_40h(log_salario_hora: float) -> float:
@@ -104,6 +110,17 @@ def combinar_por_pesos(valores: Mapping[str, float], pesos: Mapping[str, float])
     return sum(valores[g] * pesos[g] for g in comuns) / total
 
 
+def _mes_valido(mes: str) -> bool:
+    """`AAAA-MM` com mês de verdade: recusa "2026-13", "2025-00" e "2026-1" (que o strptime sozinho aceitaria)."""
+    if not re.fullmatch(r"\d{4}-\d{2}", mes):
+        return False
+    try:
+        datetime.strptime(mes, "%Y-%m")
+    except ValueError:
+        return False
+    return True
+
+
 def corrigir_pelo_ipca(indices: Mapping[str, float], ano_base: int, mes_referencia: str | None) -> CorrecaoIpca:
     """Leva reais do ano base ao mês de referência: IPCA(mês) ÷ média do IPCA dos 12 meses do ano base."""
     do_ano = [v for mes, v in indices.items() if mes.startswith(f"{ano_base}-")]
@@ -113,8 +130,8 @@ def corrigir_pelo_ipca(indices: Mapping[str, float], ano_base: int, mes_referenc
     ultimo = max(indices)
     if mes_referencia is None:
         return CorrecaoIpca(indices[ultimo] / base, ultimo)
-    if not re.fullmatch(r"\d{4}-\d{2}", mes_referencia):
-        raise ValueError(f"Mês de referência no formato AAAA-MM: {mes_referencia!r}")
+    if not _mes_valido(mes_referencia):
+        raise ValueError(f"Mês de referência no formato AAAA-MM, com mês de 01 a 12: {mes_referencia!r}")
     if mes_referencia > ultimo:
         aviso = f"O IPCA de {mes_referencia} ainda não está na tabela; os valores usam o último mês, {ultimo}."
         return CorrecaoIpca(indices[ultimo] / base, ultimo, aviso)

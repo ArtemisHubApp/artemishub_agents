@@ -23,5 +23,21 @@ def salvar_pacote(pacote: PacoteModelo, pasta: Path) -> Path:
     return pasta
 
 
+class PacoteDesatualizado(ValueError):
+    """O pacote foi salvo por uma versão anterior do código e não tem tudo o que a `estimar_faixa` precisa."""
+
+
 def carregar_pacote(pasta: Path) -> PacoteModelo:
-    return joblib.load(pasta / ARQUIVO_MODELO)
+    arquivo = pasta / ARQUIVO_MODELO
+    if not arquivo.is_file():
+        raise FileNotFoundError(f"Não encontrei o modelo em {arquivo}. Rode `python -m src.modelo_salarial treinar`.")
+    pacote = joblib.load(arquivo)
+    # um modelo.joblib de antes do #53 carrega sem erro, mas não tem as tabelas nem o ano do treino
+    tabelas = getattr(pacote, "tabelas", None)
+    metadados = getattr(pacote, "metadados", None) or {}
+    if not isinstance(pacote, PacoteModelo) or tabelas is None or "ano" not in metadados:
+        raise PacoteDesatualizado(
+            f"O modelo em {pasta} foi salvo por uma versão anterior do código. "
+            "Rode `python -m src.modelo_salarial treinar` de novo para gerar um pacote atualizado."
+        )
+    return pacote

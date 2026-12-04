@@ -2,8 +2,9 @@
 
 - **Pesos de raça por sexo:** a faixa de mercado é a das mulheres de todas as raças, sem perguntar a raça da
   usuária (RNF-14); as previsões por raça são combinadas por estes pesos.
-- **Valores padrão por CBO × UF:** setor, porte, tempo de empresa e jornada típicos, para quando a usuária
-  não informa. Também dá o número de vínculos do recorte, que gera o aviso de poucos dados.
+- **Valores padrão por CBO × UF:** setor, porte e tempo de empresa típicos, para quando a usuária não informa
+  (a jornada não: sem ela, a faixa fica na base de 40 h). Também dá o número de vínculos do recorte, que gera
+  o aviso de poucos dados.
 - **Diferença bruta por raça:** mediana do salário por hora das mulheres de cada raça contra a do grupo de
   referência, por família da CBO × região e no Brasil. Só publica célula com pelo menos `n_minimo` vínculos
   de cada lado. É bruta: não controla o perfil.
@@ -19,7 +20,7 @@ from src.modelo_salarial.domain.modelos import REGIAO_DA_UF, TODAS, GrupoReferen
 
 BRASIL = "brasil"
 SEM_VALOR = "ignorado"
-COLUNAS_PADRAO = ["cnae_divisao", "tamanho_estabelecimento", "tempo_emprego_meses", "horas_contratuais"]
+COLUNAS_PADRAO = ["cnae_divisao", "tamanho_estabelecimento", "tempo_emprego_meses"]
 
 
 @dataclass(frozen=True)
@@ -109,7 +110,6 @@ def _resumo(grupos) -> pd.DataFrame:
         cnae_divisao=("cnae_divisao", _mais_comum),
         tamanho_estabelecimento=("tamanho_estabelecimento", _mais_comum),
         tempo_emprego_meses=("tempo_emprego_meses", "median"),
-        horas_contratuais=("horas_contratuais", "median"),
         n=("cnae_divisao", "size"),
     )
 

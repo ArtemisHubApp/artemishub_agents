@@ -133,7 +133,7 @@ estimar_faixa(
 ```
 
 - **Faixa de mercado:** quantis calibrados previstos para **mulheres** com o perfil informado. Como a função não recebe a raça da usuária, as previsões por raça são combinadas com pesos iguais à distribuição nacional de raça entre as mulheres no treino (média ponderada dos quantis em log, que é uma aproximação). *Minha decisão; ver pergunta 2.*
-- **Faixa de referência:** quantis calibrados para o **grupo de referência** configurado, com o padrão `("masculino", "branca")` em `config/`. Aceita `("masculino", "todas")`, que combina as raças dos homens do mesmo jeito.
+- **Faixa de referência:** quantis calibrados para o **grupo de referência** configurado, com o padrão `("masculino", "branca")` em `config/`. Aceita `("masculino", "todas")`, que combina as raças dos homens do mesmo jeito; com um grupo diferente do usado no treino, a diferença por raça não sai (revisão do PR #102).
 - **Diferença:** `p50_referencia / p50_mercado − 1`, em %.
 - **Setor, porte e tempo de empresa ausentes:** usa o valor mais comum (a mediana, no caso do tempo de empresa) da CBO × UF no treino, guardado numa tabela que acompanha o modelo. *Minha decisão.*
 - **Valores mensais:** sempre na base de 40 h (valor por hora × 40 × 52/12), como na página. Com `horas_semanais`, a saída traz também a faixa na jornada da usuária, que é com quem o salário informado deve ser comparado. Sem a jornada, a resposta avisa que a comparação com o salário informado supõe 40 h.
@@ -156,7 +156,7 @@ estimar_faixa(
 - **Parâmetros:** variáveis, quantis, semente, proporções da divisão, filtros, grupo de referência, hiperparâmetros e o md5 do parquet (lido do `.dvc`).
 - **Métricas:** todas da seção Avaliação, gerais e por sexo × raça, mais `ganho_mae` e `go` (0 ou 1).
 - **Artefatos:** os modelos LightGBM, as margens do conformal por grupo, os pesos de raça, a tabela de valores padrão por CBO × UF (setor, porte, tempo de empresa e jornada) e a tabela de diferença por raça.
-- O treino também salva o mesmo pacote em `models/faixa_salarial_2025/` (no `.gitignore`), que é de onde `estimar_faixa` lê.
+- O treino também salva o mesmo pacote em `models/faixa_salarial_<ano>/` (no `.gitignore`), com o ano nos metadados, que é de onde `estimar_faixa` lê.
 
 ## Código
 

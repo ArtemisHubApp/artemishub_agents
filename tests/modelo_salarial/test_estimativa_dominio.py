@@ -30,6 +30,12 @@ def test_mes_fora_da_tabela_ou_mal_escrito_gera_erro():
         corrigir_pelo_ipca(INDICES, 2025, "dez/2026")
 
 
+@pytest.mark.parametrize("mes", ["2026-13", "2025-00", "2026-1"])
+def test_mes_inexistente_gera_erro_claro(mes):
+    with pytest.raises(ValueError, match="mês de 01 a 12"):
+        corrigir_pelo_ipca(INDICES, 2025, mes)
+
+
 def test_ano_base_incompleto_gera_erro():
     with pytest.raises(ValueError, match="2025"):
         corrigir_pelo_ipca({"2025-01": 100.0, "2026-01": 110.0}, 2025, None)
@@ -58,7 +64,11 @@ def test_perfil_nao_tem_sexo_raca_nem_idade():
     assert not campos & {"sexo", "raca", "raca_cor", "idade"}
 
 
-@pytest.mark.parametrize("mudanca", [{"experiencia_anos": -1}, {"horas_semanais": 0}, {"tempo_empresa_anos": -2}])
+@pytest.mark.parametrize("mudanca", [
+    {"experiencia_anos": -1}, {"horas_semanais": 0}, {"horas_semanais": 0.5}, {"horas_semanais": 81},
+    {"tempo_empresa_anos": -2}, {"experiencia_anos": float("nan")}, {"horas_semanais": float("nan")},
+    {"tempo_empresa_anos": float("nan")}, {"experiencia_anos": float("inf")},
+])
 def test_perfil_recusa_valores_impossiveis(mudanca):
     base = {"cbo": "212405", "uf": "DF", "escolaridade": "superior_completo", "experiencia_anos": 5.0}
     with pytest.raises(ValueError):

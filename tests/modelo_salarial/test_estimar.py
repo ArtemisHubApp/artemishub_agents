@@ -19,14 +19,19 @@ class RegistroFalso:
         return "1"
 
 
-@pytest.fixture(scope="module")
-def pacote():
+def treinar_rapido():
+    """Pacote treinado em segundos com os dados sintéticos; também usado nos testes da CLI e do agente."""
     resultado = treinar_e_avaliar(
         gerar_dados_sinteticos(), ANOS_ESTUDO, CONFIG, MODELO_RAPIDO, CriterioGo(0.15, 0.8, 0.005), 500,
         QuantilicoHistGradientBoosting(MODELO_RAPIDO, 42), RegistroFalso(), "abc",
-        GrupoReferencia("masculino", "branca"),
+        GrupoReferencia("masculino", "branca"), ano=2025,
     )
     return resultado.pacote
+
+
+@pytest.fixture(scope="module")
+def pacote():
+    return treinar_rapido()
 
 
 def perfil(**mudancas) -> Perfil:
@@ -62,6 +67,25 @@ def test_trocar_o_grupo_de_referencia_muda_so_a_referencia(pacote):
     assert todas.mercado == branca.mercado
     assert todas.referencia != branca.referencia
     assert todas.grupo_referencia.raca == "todas"
+
+
+def test_com_outro_grupo_de_referencia_a_diferenca_por_raca_nao_aparece(pacote):
+    # a tabela foi calculada contra o grupo do treino; com outro grupo, o rótulo ficaria errado
+    assert estimar_faixa(pacote, perfil(), INDICES).diferenca_bruta_por_raca
+    todas = estimar_faixa(pacote, perfil(), INDICES, referencia=GrupoReferencia("masculino", "todas"))
+    assert todas.diferenca_bruta_por_raca == ()
+    assert any("outro grupo de referência" in aviso for aviso in todas.avisos)
+
+
+def test_o_ano_vem_do_pacote(pacote):
+    """Um modelo de 2026 usa a média do IPCA de 2026 como base e cita a RAIS 2026."""
+    from dataclasses import replace
+
+    de_2026 = replace(pacote, metadados={**pacote.metadados, "ano": 2026})
+    indices = {f"2026-{m:02d}": 200.0 for m in range(1, 13)}
+    e = estimar_faixa(de_2026, perfil(), indices, mes_referencia="2026-06")
+    assert e.ano == 2026 and e.fator_ipca == 1.0 and "2026" in e.fonte
+    assert estimar_faixa(pacote, perfil(), INDICES).fonte == "RAIS Vínculos 2025, MTE/PDET"
 
 
 def test_com_a_jornada_traz_a_faixa_proporcional_as_horas(pacote):

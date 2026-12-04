@@ -16,6 +16,7 @@ import pandas as pd
 from src.modelo_salarial.application.experimento_modelo import PacoteModelo
 from src.modelo_salarial.application.tabelas import BRASIL
 from src.modelo_salarial.domain.estimativa import (
+    FONTE,
     DiferencaPorRaca,
     EstimativaFaixa,
     Faixa,
@@ -51,9 +52,15 @@ def estimar_faixa(
     indices_ipca: Mapping[str, float],
     mes_referencia: str | None = None,
     referencia: GrupoReferencia | None = None,
-    ano_base: int = 2025,
 ) -> EstimativaFaixa:
-    referencia = referencia or pacote.tabelas.referencia
+    """O ano da RAIS (base do IPCA e da fonte) vem do pacote, nunca de fora: um modelo de 2026 usa a base de 2026.
+
+    `referencia` troca o grupo das faixas para análise. A diferença por raça foi calculada no treino contra o grupo
+    do pacote; com outro grupo, ela não é devolvida, para o rótulo nunca ficar errado.
+    """
+    treinado = pacote.tabelas.referencia
+    referencia = referencia or treinado
+    ano_base = int(pacote.metadados["ano"])
     pesos = pacote.tabelas.pesos
     entrada = montar_entrada(pacote, perfil)
 
@@ -77,12 +84,13 @@ def estimar_faixa(
         diferenca=faixa_referencia.p50 / mercado.p50 - 1,
         referencia_na_jornada=faixa_referencia.na_jornada(horas) if horas else None,
         mercado_na_jornada=mercado.na_jornada(horas) if horas else None,
-        diferenca_bruta_por_raca=_diferenca_bruta(pacote, perfil),
+        diferenca_bruta_por_raca=_diferenca_bruta(pacote, perfil) if referencia == treinado else (),
         aviso_diferenca_bruta=AVISO_DIFERENCA_BRUTA,
         mes_referencia=correcao.mes,
         fator_ipca=correcao.fator,
         n_vinculos_recorte=n_recorte,
-        avisos=_avisos(pacote, perfil, n_recorte, correcao.aviso),
+        avisos=_avisos(pacote, perfil, n_recorte, correcao.aviso, referencia != treinado),
+        fonte=FONTE.format(ano=ano_base),
         ano=ano_base,
     )
 
@@ -143,8 +151,12 @@ def _diferenca_bruta(pacote: PacoteModelo, perfil: Perfil) -> tuple[DiferencaPor
     return tuple(linhas)
 
 
-def _avisos(pacote: PacoteModelo, perfil: Perfil, n_recorte: int, aviso_ipca: str | None) -> tuple[str, ...]:
+def _avisos(
+    pacote: PacoteModelo, perfil: Perfil, n_recorte: int, aviso_ipca: str | None, outra_referencia: bool
+) -> tuple[str, ...]:
     avisos = list(AVISOS_FIXOS)
+    if outra_referencia:
+        avisos.append("A diferença por raça não aparece: ela foi calculada contra outro grupo de referência.")
     if n_recorte < MINIMO_RECORTE:
         avisos.append(
             f"Há poucos dados para essa profissão nesse estado ({n_recorte} vínculos no treino); "

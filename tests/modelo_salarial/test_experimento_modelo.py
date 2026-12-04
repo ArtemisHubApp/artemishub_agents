@@ -34,7 +34,7 @@ def executado():
     resultado = treinar_e_avaliar(
         dados, ANOS_ESTUDO, CONFIG, MODELO_RAPIDO, CRITERIO, min_grupo=500,
         regressor=QuantilicoHistGradientBoosting(MODELO_RAPIDO, semente=42), registro=registro, versao_dados="abc",
-        referencia=REFERENCIA,
+        referencia=REFERENCIA, ano=2025,
     )
     return dados, registro, resultado
 
@@ -89,7 +89,7 @@ def test_amostra_do_treino_reduz_so_o_treino(dados_sinteticos):
     registro = RegistroFalso()
     treinar_e_avaliar(
         dados_sinteticos, ANOS_ESTUDO, CONFIG, MODELO_RAPIDO, CRITERIO, 500,
-        QuantilicoHistGradientBoosting(MODELO_RAPIDO, 42), registro, "abc", REFERENCIA, amostra_treino=200,
+        QuantilicoHistGradientBoosting(MODELO_RAPIDO, 42), registro, "abc", REFERENCIA, amostra_treino=200, ano=2025,
     )
     parametros = registro.execucoes[0][1]
     divisao = preparar(dados_sinteticos, ANOS_ESTUDO, CONFIG)

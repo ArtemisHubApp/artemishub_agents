@@ -118,12 +118,14 @@ Os quatro primeiros são conjuntos de árvores, que captam sozinhos as interaç�
 
 ## A faixa para a usuária: `estimar_faixa` (#53)
 
-`estimar_faixa` recebe o perfil da usuária (CBO, UF, escolaridade, experiência e, se ela souber, jornada, tempo de empresa, setor e porte) e **nunca recebe sexo, raça ou idade** (RNF-14). O que faltar vem do típico da CBO × UF no treino. Devolve o P25–P75 calibrado, em reais por mês na base de 40 h, corrigido pelo IPCA:
+`estimar_faixa` recebe o perfil da usuária (CBO, UF, escolaridade, experiência e, se ela souber, jornada, tempo de empresa, setor e porte) e **nunca recebe sexo, raça ou idade** (RNF-14). Tempo de empresa, setor e porte que faltarem vêm do típico da CBO × UF no treino; a jornada não (sem ela, os valores ficam na base de 40 h). Devolve o P25–P75 calibrado, em reais por mês na base de 40 h, corrigido pelo IPCA:
 
 - **Faixa de referência:** o grupo de referência com o mesmo perfil. É a **faixa para negociar**.
 - **Faixa de mercado:** mulheres com o mesmo perfil, combinando as previsões de cada raça pela proporção de cada raça entre as mulheres no treino (a raça da usuária não é perguntada).
 - **Diferença** entre os P50, a faixa na jornada informada, a **diferença bruta por raça** (mediana das mulheres de cada raça contra a do grupo de referência, na família da CBO e na região da UF, ou no Brasil; só células com 30 vínculos de cada lado, com o aviso de que é bruta) e os **avisos**: referência como piso conservador, experiência potencial no treino, só emprego formal, base de 40 h sem a jornada e poucos dados quando o recorte tem menos de 30 vínculos.
-- **IPCA:** valor de 2025 × IPCA do mês ÷ média do IPCA de 2025 (tabela 1737 do SIDRA/IBGE em `config/ipca_numero_indice.csv`, de jan/2025 a set/2026, atualizada à mão).
+- **Ano do modelo:** o treino guarda o ano da RAIS nos metadados do pacote, e a `estimar_faixa` lê dele a base do IPCA e a fonte. Um modelo de 2026 usa a média do IPCA de 2026.
+- **Grupo de referência fora do treino:** a `estimar_faixa` aceita outro grupo (por exemplo, `("masculino", "todas")`) para análise, mas aí não devolve a diferença por raça, que foi calculada contra o grupo do treino, e avisa.
+- **IPCA:** valor do ano do modelo × IPCA do mês ÷ média do IPCA desse ano (tabela 1737 do SIDRA/IBGE em `config/ipca_numero_indice.csv`, de jan/2025 a set/2026, atualizada à mão).
 
 ### Decisões do grupo (03/12/2026)
 
@@ -172,6 +174,7 @@ uv run python -m src.modelo_salarial baseline
 uv run python -m src.modelo_salarial comparar --saida comparacao_modelos.md
 uv run python -m src.modelo_salarial treinar          # --amostra-treino 200000 para um ensaio rápido
 uv run python -m src.modelo_salarial estimar --cbo 212405 --uf DF --escolaridade superior_completo --experiencia 5
+#   --ano 2026 lê models/faixa_salarial_2026; um pacote salvo antes do #53 pede para rodar o treinar de novo
 uv run mlflow ui --backend-store-uri sqlite:///mlflow.db
 ```
 
