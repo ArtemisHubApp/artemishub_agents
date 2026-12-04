@@ -80,7 +80,12 @@ _EXPERIENCIA = (
                rf"(?:ha|faz)\s+{_NUMERO}\s+{_UNIDADE}"),
 )
 _HA_TEMPO = re.compile(rf"\b(?:ha|faz)\s+{_NUMERO}\s+{_UNIDADE}")  # só o tempo: "como analista" é o cargo
-_SEM_EXPERIENCIA = re.compile(r"\bsem\s+experiencia\b|\bprimeiro\s+emprego\b|\brecem[\s-]formad[oa]\b")
+_SEM_EXPERIENCIA = re.compile(r"\bsem\s+(?:nenhuma\s+)?experiencia\b|\bnao\s+tenho\s+(?:nenhuma\s+)?experiencia\b"
+                              r"|\bprimeiro\s+emprego\b|\brecem[\s-]formad[oa]\b")
+# "não tenho ensino superior", "ainda não tenho 5 anos de experiência", "sem mestrado": o trecho não vale
+_NEGACAO = re.compile(r"\b(?:nao|sem|nunca|nem)\b")
+_FIM_DE_ORACAO = re.compile(r"[,.;:!?\n]")
+_JANELA_DA_NEGACAO = 40  # caracteres antes do trecho, sem passar de uma vírgula ou ponto
 
 # Da mais alta para a mais baixa; o que está em curso conta como o nível anterior.
 _ESCOLARIDADE = (
@@ -118,8 +123,20 @@ _HORARIO = re.compile(r"(?:\b(?:as|das|ate|a)\s*$)")  # "das 9h às 18h" é hor�
 _MINIMO_SEM_UNIDADE = 12  # "8h" sozinho é quase sempre horário; jornada semanal tão curta precisa dizer a unidade
 
 
+def _negado(texto: str, inicio: int) -> bool:
+    """Há "não", "sem", "nunca" ou "nem" antes do trecho, na mesma oração?
+
+    Na dúvida, descartar é o lado seguro: o dado cai no convite, em vez de inflar a faixa com algo que ela negou.
+    """
+    antes = texto[max(0, inicio - _JANELA_DA_NEGACAO):inicio]
+    oracao = _FIM_DE_ORACAO.split(antes)[-1]
+    return bool(_NEGACAO.search(oracao))
+
+
 def _jornada(texto: str) -> float | None:
     for achado in _JORNADA.finditer(texto):
+        if _negado(texto, achado.start()):
+            continue
         antes, depois = texto[:achado.start()], texto[achado.end():]
         tem_unidade = any(achado.group(g) for g in ("semana", "dia", "mes"))
         if not tem_unidade and (_HORARIO.search(antes) or re.match(r"\s*(?:as|ate|a)\b", depois)):
@@ -138,7 +155,7 @@ def _jornada(texto: str) -> float | None:
 
 def _experiencia(texto: str) -> float | None:
     for padrao in _EXPERIENCIA:
-        achado = padrao.search(texto)
+        achado = next((a for a in padrao.finditer(texto) if not _negado(texto, a.start())), None)
         if achado:
             numero, unidade = achado.group(1), achado.group(2)
             anos = _numero(numero) / (12 if unidade.startswith("mes") else 1)
@@ -148,7 +165,7 @@ def _experiencia(texto: str) -> float | None:
 
 def _escolaridade(texto: str) -> str | None:
     for nivel, padrao in _ESCOLARIDADE:
-        if padrao.search(texto):
+        if any(not _negado(texto, a.start()) for a in padrao.finditer(texto)):
             return nivel
     return None
 

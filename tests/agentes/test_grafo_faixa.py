@@ -144,3 +144,18 @@ def test_validacao_aceita_os_numeros_da_faixa_e_recusa_os_inventados():
     certo = "A faixa para negociar vai de R$ 5.000,00 a R$ 9.000,00, diferença bruta [RAIS]."
     assert validar(certo, [], dados).aprovado
     assert not validar("A faixa para negociar vai até R$ 9.500,00, diferença bruta [RAIS].", [], dados).aprovado
+
+
+def test_resposta_mostra_so_a_faixa_para_negociar():
+    """Decisão do grupo (#102): o grupo de referência e o mercado ficam para quando ela pedir detalhes."""
+    resposta = responder(_grafo(EstimadorFake()), COMPLETA)["resposta_final"]
+    assert "faixa para negociar vai de R$ 5.000,00 a R$ 9.000,00" in resposta
+    assert "homens brancos" not in resposta and "R$ 6.300,00" not in resposta  # 6.300 é o meio do mercado
+
+
+def test_prompt_da_analise_marca_os_detalhes():
+    from src.agentes.domain.rascunho import _linhas_da_faixa
+
+    linhas = _linhas_da_faixa(FAIXA)
+    assert "homens brancos" not in linhas[0]
+    assert all("só se ela pedir" in linha for linha in linhas if "homens brancos" in linha or "mercado" in linha)

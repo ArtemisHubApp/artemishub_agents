@@ -98,7 +98,8 @@ def test_pergunta_com_o_perfil_mostra_a_faixa_para_negociar(estimador):
     faixa = estado["dados_salariais"]["faixa"]
     assert faixa and faixa["horas_semanais"] == 30.0
     resposta = estado["resposta_final"]
-    assert "faixa para negociar" in resposta and "homens brancos" in resposta
+    assert "faixa para negociar" in resposta
+    assert "homens brancos" not in resposta  # grupo de referência só nos detalhes (decisão do #102)
     assert "30 h por semana · 5 anos de experiência · superior completo" in resposta
     assert "Faixa para negociar: modelo do Artemis" in resposta  # fonte
     assert consulta.consultas == [("2124", "DF", None)]  # a RAIS por sexo continua

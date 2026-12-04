@@ -63,6 +63,39 @@ def test_le_a_escolaridade_nas_categorias_da_rais(pergunta, escolaridade):
     assert extrair_perfil(pergunta).escolaridade == escolaridade
 
 
+@pytest.mark.parametrize("pergunta", [
+    "não tenho ensino superior",
+    "ainda não tenho ensino superior completo",
+    "sem mestrado, quanto ganha um analista?",
+    "nunca fiz faculdade",
+])
+def test_escolaridade_negada_nao_e_lida(pergunta):
+    assert extrair_perfil(pergunta).escolaridade is None
+
+
+@pytest.mark.parametrize("pergunta", ["não tenho 5 anos de experiência", "ainda não atuo há 2 anos"])
+def test_experiencia_negada_nao_e_lida(pergunta):
+    assert extrair_perfil(pergunta).experiencia_anos is None
+
+
+def test_jornada_negada_nao_e_lida():
+    assert extrair_perfil("não trabalho 40 horas semanais").horas_semanais is None
+
+
+def test_negacao_nao_passa_de_uma_virgula():
+    perfil = extrair_perfil("não sei quanto pedir, tenho mestrado e 3 anos de experiência")
+    assert perfil.escolaridade == "mestrado" and perfil.experiencia_anos == 3.0
+
+
+def test_nao_ter_experiencia_e_zero():
+    assert extrair_perfil("não tenho experiência na área").experiencia_anos == 0.0
+
+
+def test_negado_e_afirmado_na_mesma_pergunta():
+    perfil = extrair_perfil("não tenho mestrado; tenho ensino superior completo")
+    assert perfil.escolaridade == "superior_completo"
+
+
 def test_pergunta_completa():
     pergunta = "Sou cientista de dados no DF, 5 anos de experiência, superior completo, 30 horas semanais."
     assert extrair_perfil(pergunta) == PerfilInformado(30.0, 5.0, "superior_completo")
