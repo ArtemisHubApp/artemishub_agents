@@ -33,3 +33,10 @@ min_grupo = 500
 ganho_minimo = 0.15            # MAE pelo menos 15% menor que o do baseline (mediana da CBO × UF)
 cobertura_minima = 0.80        # a faixa de 80% precisa acertar 80% dos vínculos do teste...
 tolerancia_cobertura = 0.005   # ...com 0,5 p.p. de folga: o conformal garante 80% em média, e o sorteio varia
+
+[referencia]
+# Grupo de referência da faixa de referência e da diferença por raça (decisão do grupo, 03/12/2026).
+# Na RAIS 2025, com o mesmo perfil, homens amarelos ganham só 1,6% a mais que os brancos e são 41 vezes
+# menos; o homem branco é o maior grupo e está praticamente empatado com o topo.
+sexo = "masculino"
+raca = "branca"        # "todas" combina as raças dos homens pela proporção no treino

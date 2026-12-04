@@ -1,7 +1,13 @@
 import numpy as np
 import pytest
 
-from src.modelo_salarial.adapters.arquivos import ler_anos_estudo, ler_configuracao, ler_configuracao_modelo, md5_do_dvc
+from src.modelo_salarial.adapters.arquivos import (
+    ler_anos_estudo,
+    ler_configuracao,
+    ler_configuracao_modelo,
+    ler_referencia,
+    md5_do_dvc,
+)
 from src.modelo_salarial.application.experimento_baseline import (
     BASELINE_HORA,
     BASELINE_MENSAL,
@@ -67,3 +73,8 @@ def test_le_a_configuracao_do_modelo_e_do_conformal_do_repo():
     assert modelo.quantis == (0.10, 0.25, 0.50, 0.75, 0.90)
     assert modelo.fracao_validacao == 0.1
     assert min_grupo == 500
+
+
+def test_le_o_grupo_de_referencia_do_repo():
+    referencia = ler_referencia()
+    assert (referencia.sexo, referencia.raca) == ("masculino", "branca")

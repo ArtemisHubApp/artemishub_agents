@@ -83,3 +83,24 @@ class CriterioGo:
             self.ganho(mae_modelo, mae_baseline) >= self.ganho_minimo
             and cobertura_80 >= self.cobertura_minima - self.tolerancia_cobertura
         )
+
+
+TODAS = "todas"
+"""Raça do grupo de referência que combina todas as raças pela proporção no treino."""
+
+
+@dataclass(frozen=True)
+class GrupoReferencia:
+    """Com quem a usuária é comparada na faixa de referência (seção `[referencia]` da configuração)."""
+
+    sexo: str
+    raca: str
+
+
+REGIAO_DA_UF = {
+    **dict.fromkeys(["AC", "AM", "AP", "PA", "RO", "RR", "TO"], "norte"),
+    **dict.fromkeys(["AL", "BA", "CE", "MA", "PB", "PE", "PI", "RN", "SE"], "nordeste"),
+    **dict.fromkeys(["DF", "GO", "MS", "MT"], "centro_oeste"),
+    **dict.fromkeys(["ES", "MG", "RJ", "SP"], "sudeste"),
+    **dict.fromkeys(["PR", "RS", "SC"], "sul"),
+}

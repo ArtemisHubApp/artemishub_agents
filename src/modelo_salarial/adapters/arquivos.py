@@ -8,11 +8,13 @@ from pathlib import Path
 
 import pandas as pd
 
-from src.modelo_salarial.domain.modelos import ConfiguracaoModelo, ConfiguracaoPreparo, CriterioGo
+from src.modelo_salarial.domain.modelos import ConfiguracaoModelo, ConfiguracaoPreparo, CriterioGo, GrupoReferencia
 
 RAIZ = Path(__file__).resolve().parents[3]
 CONFIGURACAO = RAIZ / "config" / "modelo_salarial.toml"
 ANOS_ESTUDO = RAIZ / "config" / "anos_estudo.csv"
+IPCA = RAIZ / "config" / "ipca_numero_indice.csv"
+OCUPACOES = RAIZ / "data" / "agregados" / "ocupacoes_cbo.csv"
 
 COLUNAS = [
     "cbo", "uf", "escolaridade_codigo", "idade", "tempo_emprego_meses", "cnae_classe", "tamanho_estabelecimento",
@@ -27,6 +29,20 @@ def ler_rais(caminho: Path) -> pd.DataFrame:
 def ler_anos_estudo(caminho: Path = ANOS_ESTUDO) -> dict[int, int]:
     tabela = pd.read_csv(caminho)
     return dict(zip(tabela["escolaridade_codigo"].astype(int), tabela["anos_estudo"].astype(int), strict=True))
+
+
+def ler_ipca(caminho: Path = IPCA) -> dict[str, float]:
+    """Número-índice do IPCA por mês (`AAAA-MM`), da tabela 1737 do SIDRA/IBGE, atualizado à mão."""
+    tabela = pd.read_csv(caminho, dtype={"mes": str})
+    return dict(zip(tabela["mes"], tabela["numero_indice"].astype(float), strict=True))
+
+
+def ler_nomes_cbo(caminho: Path = OCUPACOES) -> dict[str, str]:
+    """Nome de cada CBO de 6 dígitos, para mostrar na tela. Vazio se o arquivo não existir."""
+    if not caminho.exists():
+        return {}
+    tabela = pd.read_csv(caminho, dtype={"cbo": str})
+    return dict(zip(tabela["cbo"], tabela["cbo_nome"], strict=True))
 
 
 def ler_configuracao(caminho: Path = CONFIGURACAO) -> tuple[ConfiguracaoPreparo, str, str]:
@@ -66,6 +82,12 @@ def ler_criterio_go(caminho: Path = CONFIGURACAO) -> CriterioGo:
     with caminho.open("rb") as arquivo:
         go = tomllib.load(arquivo)["go"]
     return CriterioGo(go["ganho_minimo"], go["cobertura_minima"], go["tolerancia_cobertura"])
+
+
+def ler_referencia(caminho: Path = CONFIGURACAO) -> GrupoReferencia:
+    with caminho.open("rb") as arquivo:
+        referencia = tomllib.load(arquivo)["referencia"]
+    return GrupoReferencia(referencia["sexo"], referencia["raca"])
 
 
 def md5_do_dvc(caminho: Path) -> str:

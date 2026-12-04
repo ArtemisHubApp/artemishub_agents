@@ -1,6 +1,6 @@
 # Modelo de faixa salarial
 
-Issue [#4](https://github.com/ArtemisHubApp/artemishub_agents/issues/4), em três partes: [#51](https://github.com/ArtemisHubApp/artemishub_agents/issues/51) (preparo, baseline e MLflow), [#52](https://github.com/ArtemisHubApp/artemishub_agents/issues/52) (modelo quantílico, conformal e go/no-go) e #53 (`estimar_faixa`). Desenho completo na [spec](superpowers/specs/2026-11-22-modelo-faixa-salarial-design.md) e decisão no [ADR-015](https://github.com/ArtemisHubApp/artemishub_docs/blob/staging/docs/adr/015-modelo-salarial.md).
+Issue [#4](https://github.com/ArtemisHubApp/artemishub_agents/issues/4), em três partes: [#51](https://github.com/ArtemisHubApp/artemishub_agents/issues/51) (preparo, baseline e MLflow), [#52](https://github.com/ArtemisHubApp/artemishub_agents/issues/52) (modelo quantílico, conformal e go/no-go) e #53 (`estimar_faixa`). Desenho completo na [spec](superpowers/specs/2026-11-22-modelo-faixa-salarial-design.md) e decisão no [ADR-017](https://github.com/ArtemisHubApp/artemishub_docs/blob/staging/docs/adr/017-modelo-salarial.md).
 
 ## Para que serve
 
@@ -75,7 +75,7 @@ Os quatro primeiros são conjuntos de árvores, que captam sozinhos as interaç�
 
 ## Modelo quantílico e calibração (#52)
 
-- **Modelo:** um `HistGradientBoostingRegressor` do scikit-learn com perda quantílica para cada quantil (P10, P25, P50, P75 e P90), no log do salário por hora, com parada antecipada (10% do treino separados internamente). Variáveis: CBO, UF, divisão da CNAE, sexo e raça (categóricas), escolaridade, experiência potencial, tempo de emprego e porte do estabelecimento (numéricas). Hiperparâmetros na seção `[modelo]` de `config/modelo_salarial.toml`. Substitui o LightGBM da spec, que no macOS precisa do `libomp` (ver ADR-015).
+- **Modelo:** um `HistGradientBoostingRegressor` do scikit-learn com perda quantílica para cada quantil (P10, P25, P50, P75 e P90), no log do salário por hora, com parada antecipada (10% do treino separados internamente). Variáveis: CBO, UF, divisão da CNAE, sexo e raça (categóricas), escolaridade, experiência potencial, tempo de emprego e porte do estabelecimento (numéricas). Hiperparâmetros na seção `[modelo]` de `config/modelo_salarial.toml`. Substitui o LightGBM da spec, que no macOS precisa do `libomp` (ver ADR-017).
 - **CBO com 271 categorias:** o HistGradientBoosting aceita até 255. As 254 mais frequentes no treino ficam e as demais viram `outras`.
 - **Quantis sem cruzar:** cada linha é ordenada (rearranjo de Chernozhukov, Fernández-Val e Galichon, 2010).
 - **Calibração conformal (CQR) por sexo × raça:** no conjunto de calibração (10%), a margem de cada faixa é o quantil dos escores `max(baixo − y, y − alto)`, corrigido para amostra finita. Grupo com menos de 500 vínculos na calibração usa a margem do sexo, e sexo pequeno usa a geral. As margens ficam no MLflow (`margens_conformal.json`).
@@ -116,6 +116,55 @@ Os quatro primeiros são conjuntos de árvores, que captam sozinhos as interaç�
 - **Diferença de MAPE entre grupos (insumo da #5):** 8,7 p.p. entre o pior (mulheres indígenas, 42,7%) e o melhor (mulheres de raça não identificada, 34,0%), contra cerca de 20 p.p. no baseline. Sem as mulheres indígenas, que têm só 170 vínculos no teste, a diferença é de 3,6 p.p., dentro da meta de 5 p.p.
 - **Cobertura nos grupos pequenos:** nos grupos grandes, a faixa de 80% acerta entre 79,8% e 80,3%. Nos pequenos fica abaixo (mulheres indígenas 75,3%, homens indígenas 77,8%), porque com menos de 500 vínculos na calibração eles usam a margem do sexo. É o caso que a [#56](https://github.com/ArtemisHubApp/artemishub_agents/issues/56) (BatchGCP) vai tratar.
 
+## A faixa para a usuária: `estimar_faixa` (#53)
+
+`estimar_faixa` recebe o perfil da usuária (CBO, UF, escolaridade, experiência e, se ela souber, jornada, tempo de empresa, setor e porte) e **nunca recebe sexo, raça ou idade** (RNF-14). Tempo de empresa, setor e porte que faltarem vêm do típico da CBO × UF no treino; a jornada não (sem ela, os valores ficam na base de 40 h). Devolve o P25–P75 calibrado, em reais por mês na base de 40 h, corrigido pelo IPCA:
+
+- **Faixa de referência:** o grupo de referência com o mesmo perfil. É a **faixa para negociar**.
+- **Faixa de mercado:** mulheres com o mesmo perfil, combinando as previsões de cada raça pela proporção de cada raça entre as mulheres no treino (a raça da usuária não é perguntada).
+- **Diferença** entre os P50, a faixa na jornada informada, a **diferença bruta por raça** (mediana das mulheres de cada raça contra a do grupo de referência, na família da CBO e na região da UF, ou no Brasil; só células com 30 vínculos de cada lado, com o aviso de que é bruta) e os **avisos**: referência como piso conservador, experiência potencial no treino, só emprego formal, base de 40 h sem a jornada e poucos dados quando o recorte tem menos de 30 vínculos.
+- **Ano do modelo:** o treino guarda o ano da RAIS nos metadados do pacote, e a `estimar_faixa` lê dele a base do IPCA e a fonte. Um modelo de 2026 usa a média do IPCA de 2026.
+- **Grupo de referência fora do treino:** a `estimar_faixa` aceita outro grupo (por exemplo, `("masculino", "todas")`) para análise, mas aí não devolve a diferença por raça, que foi calculada contra o grupo do treino, e avisa.
+- **IPCA:** valor do ano do modelo × IPCA do mês ÷ média do IPCA desse ano (tabela 1737 do SIDRA/IBGE em `config/ipca_numero_indice.csv`, de jan/2025 a out/2026, atualizada à mão e conferida com o SIDRA em 04/12/2026). Se o último mês estiver mais de 3 meses atrás da data de hoje, a estimativa avisa que os valores podem estar defasados.
+
+### Decisões do grupo (03/12/2026)
+
+- **Grupo de referência: homens brancos** (`[referencia]` em `config/modelo_salarial.toml`). Na RAIS 2025, prevendo com o mesmo perfil de mulheres do teste e trocando só sexo e raça:
+
+    | Grupo | Vínculos no treino | Mediana bruta (40 h) | Mesmo perfil vs. homem branco |
+    |---|---:|---:|---:|
+    | homem amarelo | 18.584 | R$ 8.187 | +1,6% |
+    | homem branco | 766.205 | R$ 5.764 | 0,0% |
+    | homem indígena | 3.014 | R$ 4.533 | −2,5% |
+    | homem pardo | 506.639 | R$ 3.906 | −4,6% |
+    | homem preto | 94.804 | R$ 4.157 | −6,1% |
+    | mulher amarela | 5.774 | R$ 8.498 | −6,7% |
+    | mulher branca | 192.532 | R$ 5.336 | −8,3% |
+    | mulher indígena | 539 | R$ 4.638 | −10,7% |
+    | mulher parda | 100.740 | R$ 3.540 | −13,3% |
+    | mulher preta | 19.248 | R$ 3.872 | −14,6% |
+
+    Homens amarelos ganham só 1,6% a mais que os brancos com o mesmo perfil e são 41 vezes menos; o homem branco é o maior grupo e está praticamente empatado com o topo. As diferenças de sexo e raça se somam: mulheres pretas e pardas são as mais prejudicadas. A mediana bruta alta de mulheres amarelas vem de onde elas trabalham, não de ganharem mais pelo mesmo trabalho.
+- **O que a usuária vê:** a faixa de referência como faixa para negociar; mercado, diferença e diferença por raça ficam em "ver detalhes", para informar sem desmotivar. É assim que o comando `estimar` mostra, e é o formato para a tela (#54 e frontend).
+- **Faixa de mercado das mulheres de todas as raças**, com a diferença por raça à parte, porque a raça da usuária não é perguntada.
+
+### Exemplos (03/12/2026, valores de set/2026)
+
+| Perfil | Faixa para negociar (referência) | Mercado (mulheres) | Diferença no P50 |
+|---|---|---|---:|
+| Analista de desenvolvimento, DF, superior, 2 anos | R$ 4.027 a R$ 8.301 (meio R$ 5.982) | R$ 3.565 a R$ 7.556 (meio R$ 5.365) | 11,5% |
+| Analista de desenvolvimento, DF, superior, 10 anos | R$ 6.601 a R$ 10.984 (meio R$ 8.254) | R$ 5.291 a R$ 9.685 (meio R$ 7.127) | 15,8% |
+| Analista de desenvolvimento, AC, médio, 2 anos | R$ 1.710 a R$ 3.979 (meio R$ 2.906) | R$ 1.570 a R$ 3.494 (meio R$ 2.794) | 4,0% |
+
+A faixa sobe com a experiência e cai no Acre e com ensino médio, e **a diferença entre referência e mercado cresce com a experiência** (11,5% com 2 anos, 15,8% com 10). Com `--horas 30`, a faixa na jornada é 75% da de 40 h.
+
+### Limitações
+
+- A faixa de mercado das mulheres de todas as raças fica acima do que mulheres negras recebem; a diferença por raça é o contexto que compensa isso, sem perguntar a raça.
+- A combinação por raça é a média dos quantis em log, que aproxima o quantil da mistura.
+- A inflação dentro de 2025 é ignorada. Quando a RAIS 2026 sair, os dois anos vão para a mesma base e a validação por ano fica possível.
+- A diferença bruta por raça não controla o perfil e pode até ficar positiva (mulheres amarelas no Brasil, +26%, pela concentração em ocupações e regiões bem pagas).
+
 ## Como rodar
 
 ```bash
@@ -124,8 +173,25 @@ uv sync --dev --group ml
 uv run python -m src.modelo_salarial baseline
 uv run python -m src.modelo_salarial comparar --saida comparacao_modelos.md
 uv run python -m src.modelo_salarial treinar          # --amostra-treino 200000 para um ensaio rápido
+uv run python -m src.modelo_salarial estimar --cbo 212405 --uf DF --escolaridade superior_completo --experiencia 5
+#   --ano 2026 lê models/faixa_salarial_2026; um pacote salvo antes do #53 pede para rodar o treinar de novo
 uv run mlflow ui --backend-store-uri sqlite:///mlflow.db
 ```
+
+## Publicar o modelo (DVC)
+
+O pacote (`models/faixa_salarial_<ano>/`) não vai para o git: vai para o DVC no DagsHub, como a RAIS, e o git guarda só o ponteiro `models/faixa_salarial_<ano>.dvc` ([ADR-012](https://github.com/ArtemisHubApp/artemishub_docs/blob/staging/docs/adr/012-implantacao-e-pipelines-de-dados.md)). Depois de treinar com a RAIS completa, numa máquina com as chaves de escrita do DagsHub:
+
+```bash
+uv run python -m src.modelo_salarial treinar
+uv run dvc add models/faixa_salarial_2025
+uv run dvc push models/faixa_salarial_2025.dvc
+git add models/faixa_salarial_2025.dvc models/.gitignore
+```
+
+O workflow "Dados da RAIS" baixa o pacote pelo ponteiro e roda um `estimar` de conferência; enquanto o ponteiro não existe, só avisa. A imagem dos `agents` ainda não tem Dockerfile: quando tiver, o build faz o mesmo `dvc pull` e copia `models/` para dentro dela, junto com o índice do RAG e as tabelas da RAIS.
+
+A faixa e a RAIS agregada da tela Salários & Mercado estão em bases diferentes. A agregada é bruta, por família da CBO e UF, do ano da RAIS e de qualquer jornada. A faixa é mensal na base de 40 h, a preços do mês do IPCA, e depende do perfil. A `EstimativaFaixa.base` diz isso (horas, mês dos preços, ano dos dados, fonte) para a tela rotular o bloco sem misturar com a barra da RAIS.
 
 ## Riscos para a #5
 
