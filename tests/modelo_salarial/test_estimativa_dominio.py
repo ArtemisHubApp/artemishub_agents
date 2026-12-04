@@ -30,6 +30,16 @@ def test_mes_fora_da_tabela_ou_mal_escrito_gera_erro():
         corrigir_pelo_ipca(INDICES, 2025, "dez/2026")
 
 
+def test_avisa_quando_a_tabela_do_ipca_esta_atrasada():
+    from datetime import date
+
+    # tabela até 2026-02: em maio são 3 meses (normal); em junho, 4 (atrasada)
+    assert corrigir_pelo_ipca(INDICES, 2025, None, hoje=date(2026, 5, 20)).aviso is None
+    aviso = corrigir_pelo_ipca(INDICES, 2025, None, hoje=date(2026, 6, 1)).aviso
+    assert aviso and "2026-02" in aviso and "ipca_numero_indice.csv" in aviso
+    assert corrigir_pelo_ipca(INDICES, 2025, None).aviso is None  # sem a data, não confere
+
+
 @pytest.mark.parametrize("mes", ["2026-13", "2025-00", "2026-1"])
 def test_mes_inexistente_gera_erro_claro(mes):
     with pytest.raises(ValueError, match="mês de 01 a 12"):

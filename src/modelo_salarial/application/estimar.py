@@ -10,6 +10,7 @@ As duas faixas são o P25–P75 calibrado, em reais por mês na base de 40 h, co
 from __future__ import annotations
 
 from collections.abc import Mapping
+from datetime import date
 
 import pandas as pd
 
@@ -70,7 +71,7 @@ def estimar_faixa(
     else:
         referencia_log = _faixa_combinada(pacote, entrada, referencia.sexo, {referencia.raca: 1.0})
 
-    correcao = corrigir_pelo_ipca(indices_ipca, ano_base, mes_referencia)
+    correcao = corrigir_pelo_ipca(indices_ipca, ano_base, mes_referencia, hoje=date.today())
     mercado = _em_reais(mercado_log).vezes(correcao.fator)
     faixa_referencia = _em_reais(referencia_log).vezes(correcao.fator)
     horas = perfil.horas_semanais

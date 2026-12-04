@@ -4,7 +4,7 @@
 **Base:** página [Modelo salarial](https://github.com/ArtemisHubApp/artemishub_docs/blob/main/docs/arquitetura/modelo-salarial.md) do `artemishub_docs` (commit `e45cb65`), aprovada como caminho em 22/11.
 **Tamanho:** S3. Modelo de ML novo, com atributos sensíveis no treino, critério de go/no-go e mudança no que o agente salarial vai responder.
 
-> **Atualização de 03/12/2026 (#52):** o modelo passou a ser o **HistGradientBoosting do scikit-learn** com perda quantílica, no lugar do LightGBM. No macOS, o LightGBM precisa do `libomp` do Homebrew, que não pode ser instalado nos Macs do laboratório; o HistGradientBoosting é a implementação do scikit-learn inspirada no LightGBM e ficou em 1º lugar na comparação de famílias com o LazyPredict. A CBO passa a ter no máximo 255 categorias (as 17 mais raras viram `outras`), e o critério de cobertura ganhou folga de 0,5 p.p. Onde este documento diz LightGBM, leia HistGradientBoosting. Decisão no ADR-015 e resultados em `docs/modelo_salarial.md`.
+> **Atualização de 03/12/2026 (#52):** o modelo passou a ser o **HistGradientBoosting do scikit-learn** com perda quantílica, no lugar do LightGBM. No macOS, o LightGBM precisa do `libomp` do Homebrew, que não pode ser instalado nos Macs do laboratório; o HistGradientBoosting é a implementação do scikit-learn inspirada no LightGBM e ficou em 1º lugar na comparação de famílias com o LazyPredict. A CBO passa a ter no máximo 255 categorias (as 17 mais raras viram `outras`), e o critério de cobertura ganhou folga de 0,5 p.p. Onde este documento diz LightGBM, leia HistGradientBoosting. Decisão no ADR-017 e resultados em `docs/modelo_salarial.md`.
 
 ## Intenção
 
