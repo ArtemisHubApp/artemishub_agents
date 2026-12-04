@@ -21,6 +21,7 @@ from src.agentes.application.portas import (
     BuscadorDeDireitos,
     ClassificadorDeIntencao,
     ConsultaSalarial,
+    EstimadorDeFaixa,
     FonteIndisponivel,
     MemoriaDaConversa,
     Rastreador,
@@ -51,6 +52,7 @@ from src.agentes.domain.modelos import (
     PedidoDeRascunho,
     Validacao,
 )
+from src.agentes.domain.perfil import PerfilInformado, extrair_perfil, faltando_para_faixa
 from src.agentes.domain.resposta import (
     MSG_FORA_DE_ESCOPO,
     formatar_abstencao,
@@ -105,6 +107,7 @@ class Estado(TypedDict, total=False):
     pergunta_ao_usuario: str | None  # texto fixo quando falta o cargo; vai direto para a resposta
     pergunta_pendente: str | None
     salario_a_lembrar: float | None  # o da pergunta ou o lembrado; só código usa
+    perfil_a_lembrar: PerfilInformado  # jornada, experiência e escolaridade, com a mesma regra do salário (#54)
     leitura: Leitura  # escrita só pelo nó `classificar`
     historico: list[str]  # perguntas anteriores da usuária, no máximo MAX_ANTERIORES
     tem_curriculo: bool  # o texto do currículo nunca entra no estado
@@ -120,6 +123,7 @@ def construir_grafo(
     memoria: MemoriaDaConversa | None = None,
     classificador: ClassificadorDeIntencao | None = None,
     modo: ModoIntencao = "desligada",
+    estimador: EstimadorDeFaixa | None = None,
 ) -> Any:
     """Monta e compila o grafo. As dependências chegam prontas (a montagem fica em `demo.py`)."""
     rastreio = rastreador or RastreadorNulo()
@@ -192,14 +196,17 @@ def construir_grafo(
         if intencao.fora_de_escopo and lembranca and (uf or achadas):
             intencao = Intencao(lembranca.salario, lembranca.direitos)
             herdados.append("intenção")
-        familia, nome, ocupacao = None, None, None
+        familia, nome, ocupacao, cbo = None, None, None, None
         # cargo novo que a CBO não conhece: não herda a ocupação (nem o salário dela) da conversa
         dito = bool(termo) if leitura.origem == "llm" else cargo_dito(pergunta)
         cargo_novo_nao_achado = dito and not achadas
         if intencao.salario and achadas:
-            familia, nome, ocupacao = achadas[0]["cbo_familia"], achadas[0]["cbo_familia_nome"], achadas[0]["cbo_nome"]
+            achada = achadas[0]
+            familia, nome, ocupacao = achada["cbo_familia"], achada["cbo_familia_nome"], achada["cbo_nome"]
+            cbo = achada.get("cbo")
         elif intencao.salario and lembranca and lembranca.cbo_familia and not cargo_novo_nao_achado:
             familia, nome, ocupacao = lembranca.cbo_familia, lembranca.cbo_familia_nome, lembranca.ocupacao
+            cbo = lembranca.cbo
             herdados.append("ocupação")
         if not uf and lembranca and lembranca.uf != "BR" and not intencao.fora_de_escopo:
             uf = lembranca.uf
@@ -212,11 +219,18 @@ def construir_grafo(
         herda_salario = lembranca is not None and not cargo_novo_nao_achado
         if salario is None and herda_salario and (lembranca.pergunta_pendente or mesma_ocupacao):
             salario = lembranca.salario_informado
-        parametros = Parametros(termo, familia, nome, uf or "BR", salario, ocupacao=ocupacao)
+        # jornada, experiência e escolaridade: sempre por regras, com a mesma regra de lembrança do salário (#54)
+        dito_agora = extrair_perfil(pergunta)
+        perfil_a_lembrar = dito_agora.completar_com(lembranca.perfil if herda_salario else None)
+        perfil = (perfil_a_lembrar if herda_salario and (lembranca.pergunta_pendente or mesma_ocupacao)
+                  else dito_agora)
+        parametros = Parametros(termo, familia, nome, uf or "BR", salario, ocupacao=ocupacao, cbo=cbo,
+                                horas_semanais=perfil.horas_semanais, experiencia_anos=perfil.experiencia_anos,
+                                escolaridade=perfil.escolaridade)
         destino = decidir_destino(_com_intencao(leitura, intencao), tem_curriculo=estado.get("tem_curriculo", False),
                                   cargo_reconhecido=bool(familia))
         base = {"bloqueio": None, "intencao": intencao, "parametros": parametros, "tentativas": 0,
-                "destino": destino}
+                "destino": destino, "perfil_a_lembrar": perfil_a_lembrar}
         if destino == "perguntar":
             pendente = "cargo" if uf else "cargo_uf"
             return {**base, "pergunta_pendente": pendente, "salario_a_lembrar": a_lembrar,
@@ -277,8 +291,33 @@ def construir_grafo(
             return {"dados_salariais": dados, "passos": ["analise_dados: sem vínculos suficientes"]}
         mulheres = dados["por_sexo"].get("feminino", {}).get("p50")
         homens = dados["por_sexo"].get("masculino", {}).get("p50")
+        dados, sobre_a_faixa = _com_faixa(dados, parametros)
         return {"dados_salariais": dados,
-                "passos": [f"analise_dados: {dados['uf_usada']}, mediana mulheres {mulheres}, homens {homens}"]}
+                "passos": [f"analise_dados: {dados['uf_usada']}, mediana mulheres {mulheres}, homens {homens}; "
+                           + sobre_a_faixa]}
+
+    def _com_faixa(dados: DadosSalariais, parametros: Parametros) -> tuple[DadosSalariais, str]:
+        """Os dados da RAIS com a faixa do modelo (#54), ou com o que falta para ela. Nunca no lugar da RAIS."""
+        if estimador is None:
+            return dados, "sem modelo de faixa"
+        perfil = parametros.perfil
+        faltando = faltando_para_faixa(parametros.uf, perfil)
+        if not parametros.cbo:
+            faltando = ("ocupacao", *faltando)
+        faixa = None
+        if not faltando:
+            # o rastreio é um log: quais dados ela disse, nunca os valores nem o salário
+            ditos = [campo for campo in ("horas_semanais", "experiencia_anos", "escolaridade")
+                     if getattr(perfil, campo) is not None]
+            entrada = {"cbo": parametros.cbo, "uf": parametros.uf, "perfil_informado": ditos,
+                       "salario_informado": parametros.salario is not None}
+            with rastreio.etapa("estimar-faixa", "tool", entrada) as etapa:
+                faixa = estimador.estimar(parametros.cbo, parametros.uf, perfil, parametros.salario)
+                etapa.registrar({"faixa": faixa is not None})
+        dados = {**dados, "faixa": faixa, "faixa_faltando": list(faltando)}
+        if faixa:
+            return dados, f"faixa do modelo (referência: {faixa['grupo_referencia']})"
+        return dados, ("faixa: faltam " + ", ".join(faltando)) if faltando else "faixa: o modelo não estimou"
 
     def analise_sintese(estado: Estado, config: RunnableConfig) -> dict[str, Any]:
         validacao = estado.get("validacao")
@@ -325,7 +364,8 @@ def construir_grafo(
             texto = estado["pergunta_ao_usuario"]
         elif estado["validacao"].aprovado:
             texto = formatar_resposta(estado["rascunho"], estado.get("evidencias", []), estado.get("dados_salariais"),
-                                      contexto=estado.get("intencao"), acolhimento=estado.get("acolhimento"))
+                                      contexto=estado.get("intencao"), acolhimento=estado.get("acolhimento"),
+                                      perfil=parametros.perfil if (parametros := estado.get("parametros")) else None)
         else:
             texto = formatar_abstencao(estado.get("evidencias", []), estado.get("dados_salariais"))
         return {"resposta_final": texto, "lembranca_nova": _lembrar(estado),
@@ -338,7 +378,8 @@ def construir_grafo(
             return None
         nova = Lembranca(intencao.salario, intencao.direitos, parametros.cbo_familia,
                          parametros.cbo_familia_nome, parametros.ocupacao, parametros.uf,
-                         estado.get("pergunta_pendente"), estado.get("salario_a_lembrar"))
+                         estado.get("pergunta_pendente"), estado.get("salario_a_lembrar"), parametros.cbo,
+                         *_campos_do_perfil(estado.get("perfil_a_lembrar")))
         if memoria and sessao:
             memoria.lembrar(sessao, nova)
         return nova
@@ -372,6 +413,11 @@ def responder(grafo: Any, pergunta: str, config: RunnableConfig | None = None, s
     entrada = {"pergunta": pergunta, "sessao": sessao, "lembranca": lembranca, "historico": anteriores,
                "tem_curriculo": tem_curriculo, "passos": []}
     return grafo.invoke(entrada, config=config)
+
+
+def _campos_do_perfil(perfil: PerfilInformado | None) -> tuple[float | None, float | None, str | None]:
+    perfil = perfil or PerfilInformado()
+    return perfil.horas_semanais, perfil.experiencia_anos, perfil.escolaridade
 
 
 def _com_intencao(leitura: Leitura, intencao: Intencao) -> Leitura:

@@ -22,7 +22,7 @@ def _grafo(memoria, consulta=None):
 def test_lembranca_guarda_so_o_necessario():
     assert {campo.name for campo in fields(Lembranca)} == {
         "salario", "direitos", "cbo_familia", "cbo_familia_nome", "ocupacao", "uf",
-        "pergunta_pendente", "salario_informado"}
+        "pergunta_pendente", "salario_informado", "cbo", "horas_semanais", "experiencia_anos", "escolaridade"}
     # "salario" aqui é a intenção (pergunta sobre salário); o valor é "salario_informado"
 
 

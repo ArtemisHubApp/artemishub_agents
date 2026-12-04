@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from src.agentes.domain.formatacao import numeros_permitidos
+from src.agentes.domain.formatacao import numeros_permitidos, percentuais_por_raca
 from src.agentes.domain.modelos import DadosSalariais, Evidencia, Validacao
 
 CITACAO = re.compile(r"\[(FONTE\s+\d+|RAIS)\]")
@@ -113,4 +113,9 @@ def validar(rascunho: str, evidencias: list[Evidencia], dados: DadosSalariais | 
         if diferenca > 0 and _SENTIDO_INVERTIDO.search(rascunho):
             return Validacao(False, "O sentido da diferença está invertido: nos dados, a mediana das mulheres é "
                                     "menor que a dos homens.")
+    # a diferença por raça do modelo (#54) também é bruta e não pode parecer a diferença para o perfil dela
+    por_raca = percentuais_por_raca(dados["faixa"]) if dados and dados.get("faixa") else set()
+    if por_raca & {abs(v) for _, v in _percentuais(rascunho)} and "bruta" not in rascunho.lower():
+        return Validacao(False, "Falta avisar que a diferença por raça é bruta: compara medianas e não é a "
+                                "diferença para o perfil dela.")
     return Validacao(True)
