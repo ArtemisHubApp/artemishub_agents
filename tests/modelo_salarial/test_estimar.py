@@ -144,3 +144,11 @@ def test_entrada_usa_o_informado_e_completa_com_o_tipico_da_cbo_uf(pacote):
 def test_le_o_ipca_do_repo():
     indices = ler_ipca()
     assert indices["2025-01"] == 7111.86 and len([m for m in indices if m.startswith("2025-")]) == 12
+
+
+def test_saida_diz_a_base_dos_numeros(pacote):
+    """A tela precisa rotular o bloco: horas, mês dos preços, ano dos dados e fonte (revisão do PR #102)."""
+    base = estimar_faixa(pacote, perfil(), INDICES, mes_referencia="2026-01").base
+    assert base["horas_semanais"] == 40 and base["periodo"] == "mensal" and base["corrigido_pelo_ipca"]
+    assert base["precos_de"] == "2026-01" and base["ano_dos_dados"] == 2025
+    assert base["fonte"] == "RAIS Vínculos 2025, MTE/PDET"

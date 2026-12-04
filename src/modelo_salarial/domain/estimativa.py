@@ -95,6 +95,23 @@ class EstimativaFaixa:
     fonte: str
     ano: int
 
+    @property
+    def base(self) -> dict[str, object]:
+        """Em que base estão os números, para a tela rotular o bloco sem misturar com a RAIS agregada bruta.
+
+        A RAIS agregada (P25, mediana e P75 por família da CBO e UF) é bruta, do ano dela e de qualquer jornada; a
+        faixa é mensal na base de 40 h, a preços do mês do IPCA, e depende do perfil (escolaridade e experiência).
+        """
+        return {
+            "periodo": "mensal",
+            "horas_semanais": HORAS_BASE,
+            "precos_de": self.mes_referencia,
+            "corrigido_pelo_ipca": True,
+            "ano_dos_dados": self.ano,
+            "fonte": self.fonte,
+            "recorte": "perfil (CBO, UF, escolaridade e experiência)",
+        }
+
 
 def mensal_40h(log_salario_hora: float) -> float:
     """Do log do salário por hora para reais por mês, na base de 40 h."""

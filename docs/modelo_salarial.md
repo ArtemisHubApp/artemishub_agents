@@ -178,6 +178,21 @@ uv run python -m src.modelo_salarial estimar --cbo 212405 --uf DF --escolaridade
 uv run mlflow ui --backend-store-uri sqlite:///mlflow.db
 ```
 
+## Publicar o modelo (DVC)
+
+O pacote (`models/faixa_salarial_<ano>/`) não vai para o git: vai para o DVC no DagsHub, como a RAIS, e o git guarda só o ponteiro `models/faixa_salarial_<ano>.dvc` ([ADR-012](https://github.com/ArtemisHubApp/artemishub_docs/blob/staging/docs/adr/012-implantacao-e-pipelines-de-dados.md)). Depois de treinar com a RAIS completa, numa máquina com as chaves de escrita do DagsHub:
+
+```bash
+uv run python -m src.modelo_salarial treinar
+uv run dvc add models/faixa_salarial_2025
+uv run dvc push models/faixa_salarial_2025.dvc
+git add models/faixa_salarial_2025.dvc models/.gitignore
+```
+
+O workflow "Dados da RAIS" baixa o pacote pelo ponteiro e roda um `estimar` de conferência; enquanto o ponteiro não existe, só avisa. A imagem dos `agents` ainda não tem Dockerfile: quando tiver, o build faz o mesmo `dvc pull` e copia `models/` para dentro dela, junto com o índice do RAG e as tabelas da RAIS.
+
+A faixa e a RAIS agregada da tela Salários & Mercado estão em bases diferentes. A agregada é bruta, por família da CBO e UF, do ano da RAIS e de qualquer jornada. A faixa é mensal na base de 40 h, a preços do mês do IPCA, e depende do perfil. A `EstimativaFaixa.base` diz isso (horas, mês dos preços, ano dos dados, fonte) para a tela rotular o bloco sem misturar com a barra da RAIS.
+
 ## Riscos para a #5
 
 A jornada falta mais para mulheres (5,22%) do que para homens (4,63%), e os vínculos sem jornada são outro perfil: mais gestão, salário mediano bem maior e quase sem diferença por sexo. Tirá-los aumentaria a diferença medida; por isso a jornada é imputada, e o MLflow registra as métricas com e sem esses vínculos. Tabela completa por sexo × raça na seção "Riscos para a #5" da [spec](superpowers/specs/2026-11-22-modelo-faixa-salarial-design.md).
