@@ -34,6 +34,24 @@
         "salario_informado": {
           "description": "Salário que a usuária informou; só o código dos agentes usa o valor. Opcional.",
           "anyOf": [{ "type": "number", "exclusiveMinimum": 0 }, { "type": "null" }]
+        },
+        "cbo": {
+          "description": "Código de 6 dígitos da ocupação reconhecida (#54). Opcional.",
+          "anyOf": [{ "type": "string", "pattern": "^[0-9]{6}$" }, { "type": "null" }]
+        },
+        "horas_semanais": {
+          "description": "Jornada semanal que a usuária informou (#54). Opcional.",
+          "anyOf": [{ "type": "number", "minimum": 1, "maximum": 80 }, { "type": "null" }]
+        },
+        "experiencia_anos": {
+          "description": "Anos de experiência que a usuária informou (#54). Opcional. Nunca a idade.",
+          "anyOf": [{ "type": "number", "minimum": 0, "maximum": 60 }, { "type": "null" }]
+        },
+        "escolaridade": {
+          "description": "Escolaridade que a usuária informou, na categoria da RAIS (#54). Opcional.",
+          "enum": ["analfabeto", "fundamental_i_incompleto", "fundamental_i_completo", "fundamental_ii_incompleto",
+                   "fundamental_completo", "medio_incompleto", "medio_completo", "superior_incompleto",
+                   "superior_completo", "mestrado", "doutorado", null]
         }
       }
     },

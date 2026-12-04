@@ -3,7 +3,12 @@
 from __future__ import annotations
 
 from src.agentes.domain.formatacao import brl, pct
-from src.agentes.domain.modelos import DadosSalariais, PedidoDeRascunho
+from src.agentes.domain.modelos import DadosSalariais, FaixaSalarial, PedidoDeRascunho
+
+RACAS = {"branca": "brancas", "preta": "pretas", "parda": "pardas", "amarela": "amarelas", "indigena": "indígenas"}
+REGIOES = {"norte": "Norte", "nordeste": "Nordeste", "centro_oeste": "Centro-Oeste", "sudeste": "Sudeste",
+           "sul": "Sul", "brasil": "Brasil"}
+FALTANDO = {"estado": "o estado", "escolaridade": "a escolaridade", "experiencia": "o tempo de experiência"}
 
 LIMITE_TRECHO = 280
 
@@ -28,8 +33,16 @@ def _linhas_salariais(dados: DadosSalariais | None) -> list[str]:
     if diferenca is not None:
         sentido = "abaixo" if diferenca > 0 else "acima"
         linhas.append(f"Diferença bruta entre as medianas de mulheres e homens: {pct(diferenca)} ({sentido} delas).")
+    faixa = dados.get("faixa")
     geral = dados["por_sexo"].get("todos")
-    if geral:
+    if faixa:
+        linhas += _linhas_da_faixa(faixa)
+    elif dados.get("faixa_faltando"):
+        faltam = [FALTANDO[f] for f in dados["faixa_faltando"] if f in FALTANDO]
+        if faltam:
+            linhas.append("Faixa para negociar do perfil dela: ainda não calculada; falta saber "
+                          + _juntar(faltam) + ".")
+    if geral and not faixa:
         linhas.append(f"Referência provisória para negociar (mediana geral nesta ocupação e UF): {brl(geral['p50'])}.")
     informado = dados.get("salario_informado")
     if informado:
@@ -40,6 +53,65 @@ def _linhas_salariais(dados: DadosSalariais | None) -> list[str]:
                 linhas.append(f"Ele está {pct(valor)} {'acima' if valor >= 0 else 'abaixo'} da mediana {rotulo}.")
     linhas += [f"Aviso: {aviso}" for aviso in dados.get("avisos", [])]
     return linhas
+
+
+def _faixa_em_texto(f: dict[str, float]) -> str:
+    return f"de {brl(f['p25'])} a {brl(f['p75'])} (meio da faixa: {brl(f['p50'])})"
+
+
+def _juntar(itens: list[str]) -> str:
+    return itens[0] if len(itens) == 1 else ", ".join(itens[:-1]) + " e " + itens[-1]
+
+
+def _linhas_da_faixa(faixa: FaixaSalarial) -> list[str]:
+    """A faixa do modelo para o prompt da Análise: os mesmos números que a Validação aceita."""
+    grupo = faixa["grupo_referencia"]
+    linhas = [
+        f"Faixa para negociar (modelo do Artemis treinado na RAIS {faixa['ano']}: o que ganham {grupo} com o mesmo "
+        f"perfil, base de 40 h, valores de {faixa['mes_referencia']}): {_faixa_em_texto(faixa['referencia'])}.",
+        f"Faixa de mercado (mulheres com o mesmo perfil, base de 40 h): {_faixa_em_texto(faixa['mercado'])}.",
+        f"O meio da faixa para negociar passa o da de mercado em {pct(faixa['diferenca_pct'])}.",
+    ]
+    if faixa.get("na_jornada"):
+        horas = f"{faixa['horas_semanais']:g}".replace(".", ",")
+        linhas.append(f"Na jornada informada de {horas} h por semana: para negociar "
+                      f"{_faixa_em_texto(faixa['na_jornada']['referencia'])}; mercado "
+                      f"{_faixa_em_texto(faixa['na_jornada']['mercado'])}.")
+    comparacao = faixa.get("salario_informado")
+    if comparacao:
+        base = "na jornada informada" if comparacao["base"] == "jornada" else "supondo 40 h por semana"
+        partes = [f"{pct(v)} {'acima' if v >= 0 else 'abaixo'} do meio da faixa {rotulo}"
+                  for v, rotulo in ((comparacao["vs_referencia_pct"], "para negociar"),
+                                    (comparacao["vs_mercado_pct"], "de mercado"))]
+        linhas.append(f"Salário informado, {base}: " + " e ".join(partes) + ".")
+    racas = faixa.get("diferenca_bruta_por_raca", [])
+    if racas:
+        partes = [f"{RACAS.get(r['raca'], r['raca'])} {pct(r['diferenca_pct'])} "
+                  f"{'abaixo' if r['diferenca_pct'] < 0 else 'acima'} "
+                  f"({REGIOES.get(r['abrangencia'], r['abrangencia'])})"
+                  for r in racas]
+        linhas.append(f"Diferença bruta por raça (mediana das mulheres de cada raça contra a de {grupo}, nesta "
+                      f"família da CBO): {'; '.join(partes)}. {faixa['aviso_diferenca_bruta']}")
+    linhas += [f"Aviso da faixa: {aviso}" for aviso in faixa.get("avisos", [])]
+    return linhas
+
+
+def _paragrafo_da_faixa(faixa: FaixaSalarial) -> str:
+    """A faixa do modelo em frases fixas. O alvo para negociar vem antes; o mercado é contexto."""
+    na_jornada = faixa.get("na_jornada")
+    referencia = na_jornada["referencia"] if na_jornada else faixa["referencia"]
+    mercado = na_jornada["mercado"] if na_jornada else faixa["mercado"]
+    onde = (f"na sua jornada de {faixa['horas_semanais']:g} h por semana".replace(".", ",") if na_jornada
+            else "na base de 40 h por semana")
+    texto = (f"Para o seu perfil, a faixa para negociar vai {_faixa_em_texto(referencia)}, {onde}. É o que ganham "
+             f"{faixa['grupo_referencia']} com o mesmo perfil, pelo modelo do Artemis. A faixa de mercado das mulheres "
+             f"com esse perfil vai {_faixa_em_texto(mercado)} [RAIS].")
+    comparacao = faixa.get("salario_informado")
+    if comparacao:
+        v = comparacao["vs_referencia_pct"]
+        sentido = "acima" if v >= 0 else "abaixo"
+        texto += f" O seu salário está {pct(v)} {sentido} do meio da faixa para negociar [RAIS]."
+    return texto
 
 
 def variaveis_do_prompt(pedido: PedidoDeRascunho) -> dict[str, str]:
@@ -96,6 +168,9 @@ def rascunho_padrao(pedido: PedidoDeRascunho) -> str:
             ]
             paragrafos.append(f"O salário que você informou, {brl(informado['valor'])}, está "
                               + " e ".join(comparacoes) + " [RAIS].")
+        faixa = dados.get("faixa")
+        if faixa:
+            paragrafos.append(_paragrafo_da_faixa(faixa))
     if pedido.intencao.direitos:
         for evidencia in pedido.evidencias[:2]:
             referencia = evidencia.titulo + (f", {evidencia.artigo}" if evidencia.artigo else "")

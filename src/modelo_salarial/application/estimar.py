@@ -37,6 +37,7 @@ AVISO_DIFERENCA_BRUTA = (
     "A diferença por raça compara medianas sem controlar ocupação exata, escolaridade, experiência ou jornada; "
     "não é a diferença para o seu perfil."
 )
+AVISO_SEM_JORNADA = "Sem a sua jornada, os valores estão na base de 40 h por semana."
 AVISOS_FIXOS = (
     "A faixa de referência é um piso conservador: parte da desigualdade fica 'explicada' pela própria ocupação "
     "e pelo nível em que as mulheres são enquadradas.",
@@ -165,7 +166,7 @@ def _avisos(
     if perfil.cbo not in pacote.codificacao.categorias["cbo"]:
         avisos.append("Essa profissão tem poucos vínculos no Brasil e entra no modelo junto com outras raras.")
     if perfil.horas_semanais is None:
-        avisos.append("Sem a sua jornada, os valores estão na base de 40 h por semana.")
+        avisos.append(AVISO_SEM_JORNADA)
     if aviso_ipca:
         avisos.append(aviso_ipca)
     return tuple(avisos)

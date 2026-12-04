@@ -20,6 +20,7 @@ from fastapi import FastAPI, HTTPException, Request
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError
 from starlette.concurrency import run_in_threadpool
 
+from src.agentes.adapters.faixa_modelo import EstimadorModelo
 from src.agentes.adapters.llm import RedatorPadrao, redator_de_ambiente
 from src.agentes.adapters.llm_curriculo import analista_de_ambiente
 from src.agentes.adapters.llm_intencao import classificador_de_ambiente
@@ -39,6 +40,7 @@ from src.agentes.demo import carregar_ambiente
 from src.agentes.domain.leitura import modo_de_ambiente
 from src.agentes.domain.modelos import Lembranca
 from src.agentes.domain.oferta import MSG_RECUSA_DA_OFERTA, resolver_resposta_a_oferta
+from src.agentes.domain.perfil import ESCOLARIDADES
 from src.agentes.domain.resposta import cortar_resposta
 
 MAX_CORPO = 256 * 1024
@@ -80,6 +82,10 @@ class _Lembranca(_Contrato):
     uf: Annotated[Texto, Field(max_length=2)] | None
     pergunta_pendente: Literal["cargo", "uf", "cargo_uf"] | None = None  # lembranças antigas não têm
     salario_informado: Annotated[float, Field(gt=0, allow_inf_nan=False)] | None = None
+    cbo: Annotated[str, Field(pattern=r"^[0-9]{6}$")] | None = None
+    horas_semanais: Annotated[float, Field(ge=1, le=80, allow_inf_nan=False)] | None = None
+    experiencia_anos: Annotated[float, Field(ge=0, le=60, allow_inf_nan=False)] | None = None
+    escolaridade: Literal[ESCOLARIDADES] | None = None  # type: ignore[valid-type]
 
 
 class _Curriculo(_Contrato):
@@ -144,7 +150,8 @@ def _limpo(texto: str) -> str:
     return texto.replace("\x00", "").encode("utf-8", "ignore").decode("utf-8")
 
 
-CAMPOS_ESTENDIDOS = ("pergunta_pendente", "salario_informado")
+CAMPOS_ESTENDIDOS = ("pergunta_pendente", "salario_informado", "cbo", "horas_semanais", "experiencia_anos",
+                     "escolaridade")
 
 
 def _lembranca_do_contrato(lembranca: Lembranca | None, estendida: bool) -> dict[str, Any] | None:
@@ -261,7 +268,8 @@ def montar_app() -> FastAPI:
     classificador = classificador_de_ambiente(modo)
     if classificador is not None:
         _aquecer_classificador(classificador)
-    grafo = construir_grafo(buscador, ConsultaRais(), redator, rastreador, classificador=classificador, modo=modo)
+    grafo = construir_grafo(buscador, ConsultaRais(), redator, rastreador, classificador=classificador, modo=modo,
+                            estimador=EstimadorModelo.de_ambiente())
     usa_llm = not isinstance(redator, RedatorPadrao)
     contexto = {
         "interface": "api",
