@@ -1,6 +1,6 @@
 # Modelo de faixa salarial
 
-Issue [#4](https://github.com/ArtemisHubApp/artemishub_agents/issues/4), em três partes: [#51](https://github.com/ArtemisHubApp/artemishub_agents/issues/51) (preparo, baseline e MLflow), [#52](https://github.com/ArtemisHubApp/artemishub_agents/issues/52) (modelo quantílico, conformal e go/no-go) e #53 (`estimar_faixa`). Desenho completo na [spec](superpowers/specs/2026-11-22-modelo-faixa-salarial-design.md) e decisão no [ADR-015](https://github.com/ArtemisHubApp/artemishub_docs/blob/staging/docs/adr/015-modelo-salarial.md).
+Issue [#4](https://github.com/ArtemisHubApp/artemishub_agents/issues/4), em três partes: [#51](https://github.com/ArtemisHubApp/artemishub_agents/issues/51) (preparo, baseline e MLflow), [#52](https://github.com/ArtemisHubApp/artemishub_agents/issues/52) (modelo quantílico, conformal e go/no-go) e #53 (`estimar_faixa`). Desenho completo na [spec](superpowers/specs/2026-11-22-modelo-faixa-salarial-design.md) e decisão no [ADR-017](https://github.com/ArtemisHubApp/artemishub_docs/blob/staging/docs/adr/017-modelo-salarial.md).
 
 ## Para que serve
 
@@ -75,7 +75,7 @@ Os quatro primeiros são conjuntos de árvores, que captam sozinhos as interaç�
 
 ## Modelo quantílico e calibração (#52)
 
-- **Modelo:** um `HistGradientBoostingRegressor` do scikit-learn com perda quantílica para cada quantil (P10, P25, P50, P75 e P90), no log do salário por hora, com parada antecipada (10% do treino separados internamente). Variáveis: CBO, UF, divisão da CNAE, sexo e raça (categóricas), escolaridade, experiência potencial, tempo de emprego e porte do estabelecimento (numéricas). Hiperparâmetros na seção `[modelo]` de `config/modelo_salarial.toml`. Substitui o LightGBM da spec, que no macOS precisa do `libomp` (ver ADR-015).
+- **Modelo:** um `HistGradientBoostingRegressor` do scikit-learn com perda quantílica para cada quantil (P10, P25, P50, P75 e P90), no log do salário por hora, com parada antecipada (10% do treino separados internamente). Variáveis: CBO, UF, divisão da CNAE, sexo e raça (categóricas), escolaridade, experiência potencial, tempo de emprego e porte do estabelecimento (numéricas). Hiperparâmetros na seção `[modelo]` de `config/modelo_salarial.toml`. Substitui o LightGBM da spec, que no macOS precisa do `libomp` (ver ADR-017).
 - **CBO com 271 categorias:** o HistGradientBoosting aceita até 255. As 254 mais frequentes no treino ficam e as demais viram `outras`.
 - **Quantis sem cruzar:** cada linha é ordenada (rearranjo de Chernozhukov, Fernández-Val e Galichon, 2010).
 - **Calibração conformal (CQR) por sexo × raça:** no conjunto de calibração (10%), a margem de cada faixa é o quantil dos escores `max(baixo − y, y − alto)`, corrigido para amostra finita. Grupo com menos de 500 vínculos na calibração usa a margem do sexo, e sexo pequeno usa a geral. As margens ficam no MLflow (`margens_conformal.json`).
@@ -125,7 +125,7 @@ Os quatro primeiros são conjuntos de árvores, que captam sozinhos as interaç�
 - **Diferença** entre os P50, a faixa na jornada informada, a **diferença bruta por raça** (mediana das mulheres de cada raça contra a do grupo de referência, na família da CBO e na região da UF, ou no Brasil; só células com 30 vínculos de cada lado, com o aviso de que é bruta) e os **avisos**: referência como piso conservador, experiência potencial no treino, só emprego formal, base de 40 h sem a jornada e poucos dados quando o recorte tem menos de 30 vínculos.
 - **Ano do modelo:** o treino guarda o ano da RAIS nos metadados do pacote, e a `estimar_faixa` lê dele a base do IPCA e a fonte. Um modelo de 2026 usa a média do IPCA de 2026.
 - **Grupo de referência fora do treino:** a `estimar_faixa` aceita outro grupo (por exemplo, `("masculino", "todas")`) para análise, mas aí não devolve a diferença por raça, que foi calculada contra o grupo do treino, e avisa.
-- **IPCA:** valor do ano do modelo × IPCA do mês ÷ média do IPCA desse ano (tabela 1737 do SIDRA/IBGE em `config/ipca_numero_indice.csv`, de jan/2025 a set/2026, atualizada à mão).
+- **IPCA:** valor do ano do modelo × IPCA do mês ÷ média do IPCA desse ano (tabela 1737 do SIDRA/IBGE em `config/ipca_numero_indice.csv`, de jan/2025 a out/2026, atualizada à mão e conferida com o SIDRA em 04/12/2026). Se o último mês estiver mais de 3 meses atrás da data de hoje, a estimativa avisa que os valores podem estar defasados.
 
 ### Decisões do grupo (03/12/2026)
 

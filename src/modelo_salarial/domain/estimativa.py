@@ -6,7 +6,7 @@ import math
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 
 from src.modelo_salarial.domain.modelos import SEMANAS_POR_MES, GrupoReferencia
 
@@ -138,15 +138,32 @@ def _mes_valido(mes: str) -> bool:
     return True
 
 
-def corrigir_pelo_ipca(indices: Mapping[str, float], ano_base: int, mes_referencia: str | None) -> CorrecaoIpca:
-    """Leva reais do ano base ao mês de referência: IPCA(mês) ÷ média do IPCA dos 12 meses do ano base."""
+ATRASO_MAXIMO_IPCA = 3  # meses; o IBGE divulga o IPCA de um mês por volta do dia 10 do seguinte
+
+
+def _meses_entre(mes: str, hoje: date) -> int:
+    ano, numero = (int(parte) for parte in mes.split("-"))
+    return (hoje.year - ano) * 12 + hoje.month - numero
+
+
+def corrigir_pelo_ipca(
+    indices: Mapping[str, float], ano_base: int, mes_referencia: str | None, hoje: date | None = None
+) -> CorrecaoIpca:
+    """Leva reais do ano base ao mês de referência: IPCA(mês) ÷ média do IPCA dos 12 meses do ano base.
+
+    Com `hoje`, avisa quando a tabela (mantida à mão) está mais de 3 meses atrás: sem o aviso, em dezembro a resposta
+    diria "valores de set/2026" sem ninguém perceber que falta atualizar.
+    """
     do_ano = [v for mes, v in indices.items() if mes.startswith(f"{ano_base}-")]
     if len(do_ano) != 12:
         raise ValueError(f"A tabela do IPCA precisa dos 12 meses de {ano_base} para a base da correção.")
     base = sum(do_ano) / 12
     ultimo = max(indices)
     if mes_referencia is None:
-        return CorrecaoIpca(indices[ultimo] / base, ultimo)
+        atrasada = hoje is not None and _meses_entre(ultimo, hoje) > ATRASO_MAXIMO_IPCA
+        aviso = (f"A tabela do IPCA vai só até {ultimo}; os valores podem estar defasados. "
+                 "Atualize config/ipca_numero_indice.csv.") if atrasada else None
+        return CorrecaoIpca(indices[ultimo] / base, ultimo, aviso)
     if not _mes_valido(mes_referencia):
         raise ValueError(f"Mês de referência no formato AAAA-MM, com mês de 01 a 12: {mes_referencia!r}")
     if mes_referencia > ultimo:
