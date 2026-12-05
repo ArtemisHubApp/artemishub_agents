@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import secrets
 import threading
 from collections.abc import AsyncIterator, Callable
@@ -35,7 +36,7 @@ from src.agentes.adapters.rastreio import (
 from src.agentes.adapters.salarios_rais import ConsultaRais
 from src.agentes.application.curriculo import AnalistaDeCurriculo, analisar_curriculo
 from src.agentes.application.grafo import TEMA_IGUALDADE, Estado, construir_grafo
-from src.agentes.application.portas import FonteIndisponivel, RastreadorNulo
+from src.agentes.application.portas import ConsultaSalarial, FonteIndisponivel, RastreadorNulo
 from src.agentes.demo import carregar_ambiente
 from src.agentes.domain.leitura import modo_de_ambiente
 from src.agentes.domain.modelos import Lembranca
@@ -49,6 +50,9 @@ MAX_SIMULTANEOS = 4
 TOKEN_MINIMO = 16
 ESPERA_AQUECIMENTO_S = 30  # o classificador já tem o limite de 8 s; isto só protege a subida
 LLM_LIMITE_S = 20  # o backend desiste em 60 s e a Validação pode pedir um segundo rascunho
+MAX_OCUPACOES = 5
+UFS_DA_FAIXA = frozenset("AC AL AM AP BA CE DF ES GO MA MG MS MT PA PB PE PI PR RJ RN RO RR RS SC SE SP TO BR".split())
+CBO_FAMILIA = re.compile(r"[0-9]{4}")
 
 log = logging.getLogger(__name__)
 
@@ -179,7 +183,8 @@ def _resposta(estado: Estado, trace_id: str | None, lembranca_estendida: bool = 
 
 
 def criar_app(responder: Responder, token: str, *, saude: dict[str, bool], max_simultaneos: int = MAX_SIMULTANEOS,
-              ao_desligar: Callable[[], None] | None = None, lembranca_estendida: bool = False) -> FastAPI:
+              ao_desligar: Callable[[], None] | None = None, lembranca_estendida: bool = False,
+              mercado: ConsultaSalarial | None = None) -> FastAPI:
     if len(token) < TOKEN_MINIMO:
         raise RuntimeError(f"ARTEMIS_AGENTS_TOKEN precisa de pelo menos {TOKEN_MINIMO} caracteres")
 
@@ -197,11 +202,42 @@ def criar_app(responder: Responder, token: str, *, saude: dict[str, bool], max_s
     async def health() -> dict[str, Any]:
         return {"status": "ok", **saude}
 
-    @app.post("/v1/responder")
-    async def responder_pergunta(request: Request) -> dict[str, Any]:
+    def exigir_token(request: Request) -> None:
         autorizacao = request.headers.get("authorization", "")
         if not secrets.compare_digest(autorizacao.encode(), f"Bearer {token}".encode()):
             raise HTTPException(401, "token inválido")
+
+    def parametros(request: Request, *nomes: str) -> list[str]:
+        """Os parâmetros pedidos, sem sobra: um `salario` na URL, por exemplo, é recusado."""
+        exigir_token(request)
+        if mercado is None:
+            raise HTTPException(503, "consulta salarial indisponível")
+        consulta = request.query_params
+        if set(consulta) - set(nomes) or any(nome not in consulta for nome in nomes):
+            raise HTTPException(422, "pedido inválido")
+        return [consulta[nome].strip() for nome in nomes]
+
+    @app.get("/v1/mercado/ocupacoes")
+    async def ocupacoes(request: Request) -> dict[str, Any]:
+        [termo] = parametros(request, "termo")
+        if not 2 <= len(termo) <= 60 or "\x00" in termo:
+            raise HTTPException(422, "pedido inválido")
+        achadas = await run_in_threadpool(mercado.buscar_ocupacao, termo)
+        campos = ("cbo", "cbo_nome", "cbo_familia", "cbo_familia_nome")
+        return {"ocupacoes": [{campo: str(achada[campo]) for campo in campos} for achada in achadas[:MAX_OCUPACOES]]}
+
+    @app.get("/v1/mercado/faixa")
+    async def faixa(request: Request) -> dict[str, Any]:
+        cbo_familia, uf = parametros(request, "cbo_familia", "uf")
+        uf = uf.upper()
+        if not CBO_FAMILIA.fullmatch(cbo_familia) or uf not in UFS_DA_FAIXA:
+            raise HTTPException(422, "pedido inválido")
+        dados = await run_in_threadpool(mercado.consultar, cbo_familia, uf, None)
+        return {chave: valor for chave, valor in dados.items() if chave != "salario_informado"}
+
+    @app.post("/v1/responder")
+    async def responder_pergunta(request: Request) -> dict[str, Any]:
+        exigir_token(request)
         if not vagas.acquire(blocking=False):  # antes de ler o corpo: nada se acumula na memória
             raise HTTPException(503, "agentes ocupados, tente de novo", headers={"Retry-After": "10"})
         try:
@@ -268,7 +304,8 @@ def montar_app() -> FastAPI:
     classificador = classificador_de_ambiente(modo)
     if classificador is not None:
         _aquecer_classificador(classificador)
-    grafo = construir_grafo(buscador, ConsultaRais(), redator, rastreador, classificador=classificador, modo=modo,
+    consulta = ConsultaRais()
+    grafo = construir_grafo(buscador, consulta, redator, rastreador, classificador=classificador, modo=modo,
                             estimador=EstimadorModelo.de_ambiente())
     usa_llm = not isinstance(redator, RedatorPadrao)
     contexto = {
@@ -287,7 +324,7 @@ def montar_app() -> FastAPI:
     lembranca_estendida = ligada in ("1", "true", "sim", "yes", "on")
     return criar_app(responder_com_grafo(grafo, rastreador, contexto, analista), token, saude=saude,
                      ao_desligar=rastreador.cliente.flush if rastreio else None,
-                     lembranca_estendida=lembranca_estendida)
+                     lembranca_estendida=lembranca_estendida, mercado=consulta)
 
 
 def __getattr__(nome: str):  # `uvicorn src.agentes.adapters.api:app` monta a app só quando é pedida

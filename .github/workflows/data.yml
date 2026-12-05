@@ -62,6 +62,9 @@ jobs:
             data/processed/rais_stem_2025_brasil.parquet.dvc \
             data/processed/rais_stem_2025_brasil.json.dvc
       - name: Conferir o pacote do modelo salarial
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
         # enquanto o ponteiro não existir (o pacote ainda não foi publicado), o passo só avisa
         run: |
           if [[ ! -f models/faixa_salarial_2025.dvc ]]; then

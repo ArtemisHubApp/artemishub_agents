@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ArtemisHubApp/artemishub_backend/contratos/mercado.v1.schema.json",
+  "title": "Faixa salarial da RAIS (backend ↔ agents), v1",
+  "description": "GET /v1/mercado/ocupacoes?termo= e GET /v1/mercado/faixa?cbo_familia=&uf= na API dos agents. Somente leitura; o salário da usuária nunca é enviado.",
+  "$defs": {
+    "Ocupacao": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["cbo", "cbo_nome", "cbo_familia", "cbo_familia_nome"],
+      "properties": {
+        "cbo": {"type": "string", "pattern": "^[0-9]{6}$"},
+        "cbo_nome": {"type": "string", "minLength": 1},
+        "cbo_familia": {"type": "string", "pattern": "^[0-9]{4}$"},
+        "cbo_familia_nome": {"type": "string", "minLength": 1}
+      }
+    },
+    "Ocupacoes": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ocupacoes"],
+      "properties": {
+        "ocupacoes": {"type": "array", "maxItems": 5, "items": {"$ref": "#/$defs/Ocupacao"}}
+      }
+    },
+    "Recorte": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["n", "p25", "p50", "p75", "p50_tempo_integral"],
+      "properties": {
+        "n": {"type": "integer", "minimum": 30},
+        "p25": {"type": "number", "minimum": 0},
+        "p50": {"type": "number", "minimum": 0},
+        "p75": {"type": "number", "minimum": 0},
+        "p50_tempo_integral": {"type": ["number", "null"], "minimum": 0}
+      }
+    },
+    "Faixa": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["cbo_familia", "cbo_familia_nome", "uf_pedida", "uf_usada", "ano", "fonte", "suficiente",
+                   "por_sexo", "diferenca_bruta_mediana_pct", "avisos"],
+      "properties": {
+        "cbo_familia": {"type": "string", "pattern": "^[0-9]{4}$"},
+        "cbo_familia_nome": {"type": ["string", "null"]},
+        "uf_pedida": {"type": "string", "pattern": "^[A-Z]{2}$"},
+        "uf_usada": {"type": ["string", "null"], "pattern": "^[A-Z]{2}$"},
+        "ano": {"type": "integer"},
+        "fonte": {"type": "string", "minLength": 1},
+        "suficiente": {"type": "boolean"},
+        "por_sexo": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "todos": {"$ref": "#/$defs/Recorte"},
+            "feminino": {"$ref": "#/$defs/Recorte"},
+            "masculino": {"$ref": "#/$defs/Recorte"}
+          }
+        },
+        "diferenca_bruta_mediana_pct": {"type": ["number", "null"]},
+        "avisos": {"type": "array", "items": {"type": "string"}}
+      }
+    }
+  }
+}
