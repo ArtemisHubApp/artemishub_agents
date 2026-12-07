@@ -1,7 +1,7 @@
-"""Análise Exploratória de Dados (EDA) do Dataset RAIS STEM 2025 (issue agents #3).
+"""Análise Exploratória de Dados (EDA) do Dataset RAIS STEM 2025 (issues #3 e #101).
 
 Alinhado com o dataset gerado em `src.rais_dataset` e `src.rais_brasil` (PR #19):
-- 2.478.804 vínculos formais em ocupações STEM do setor privado no Brasil (ano-base 2025).
+- Vínculos formais em ocupações STEM do setor privado no Brasil (ano-base 2025).
 - 65 famílias da CBO em 3 níveis (gestão, superior, técnico) e 13 áreas STEM.
 - Colunas: remuneracao_media, sexo, raca_cor, escolaridade, idade, tempo_emprego_meses,
   horas_contratuais, uf, stem_area, nivel, cbo_familia, tipo_contrato, etc.
@@ -106,8 +106,8 @@ def calcular_gap_salarial(
 
     - Gap Médio Não Ajustado (%): (Média_H - Média_M) / Média_H * 100
     - Gap Mediano Não Ajustado (%): (Med_H - Med_M) / Med_H * 100
-    - Razão de Paridade: Média_M / Média_H
-    - Supressão estatística para proteção de privacidade (LGPD).
+    - Razão de Paridade (padrão): Med_M / Med_H (e `razao_paridade_media` pela média)
+    - Supressão estatística simples quando `n < min_amostra` por sexo (sem agregação regional).
     """
     nm = len(salarios_homens)
     nw = len(salarios_mulheres)
@@ -120,6 +120,7 @@ def calcular_gap_salarial(
             "gap_medio_pct": None,
             "gap_mediano_pct": None,
             "razao_paridade": None,
+            "razao_paridade_media": None,
             "confiavel": False,
         }
 
@@ -131,9 +132,10 @@ def calcular_gap_salarial(
     med_m = st_m["mediana"]
     med_w = st_w["mediana"]
 
-    gap_medio = ((media_m - media_w) / media_m) * 100.0 if media_m > 0 else 0.0
-    gap_mediano = ((med_m - med_w) / med_m) * 100.0 if med_m > 0 else 0.0
-    paridade = (media_w / media_m) if media_m > 0 else 1.0
+    gap_medio = round(((media_m - media_w) / media_m) * 100.0, 2) if media_m > 0 else None
+    gap_mediano = round(((med_m - med_w) / med_m) * 100.0, 2) if med_m > 0 else None
+    paridade_mediana = round(med_w / med_m, 4) if med_m > 0 else None
+    paridade_media = round(media_w / media_m, 4) if media_m > 0 else None
 
     return {
         "status": "confiavel",
@@ -144,86 +146,15 @@ def calcular_gap_salarial(
         "media_mulheres": media_w,
         "mediana_homens": med_m,
         "mediana_mulheres": med_w,
-        "gap_medio_pct": round(gap_medio, 1),
-        "gap_mediano_pct": round(gap_mediano, 1),
-        "razao_paridade": round(paridade, 2),
+        "gap_medio_pct": gap_medio,
+        "gap_mediano_pct": gap_mediano,
+        "razao_paridade": paridade_mediana,
+        "razao_paridade_media": paridade_media,
         "confiavel": True,
     }
 
 
-def gerar_relatorio_qualidade_rais_stem() -> dict[str, Any]:
-    """Relatório de Qualidade de Dados (ISO/IEC 25012 / DAMA) para a RAIS STEM 2025."""
-    return {
-        "dataset_avaliado": "RAIS STEM 2025 Brasil (data/processed/rais_stem_2025_brasil.parquet)",
-        "origem": "Microdados RAIS Vínculos 2025 (MTE/PDET), processados em src/rais_dataset.py e src/rais_brasil.py",
-        "volume_total_vinculos": 2478804,
-        "dimensoes": {
-            "1_completude": {
-                "score": "96.4%",
-                "pontos_fortes": "Vínculo, CBO, UF, Nível e Remuneração 100% preenchidos após o pipeline de filtros.",
-                "vulnerabilidades": (
-                    "horas_contratuais nulo em casos com código 99 da RAIS. "
-                    "raca_cor com registros nao_identificado (~2.8% dos vínculos). "
-                    "cbo_nome nulo quando a CBO declarada de 6 dígitos não consta no cadastro mestre."
-                ),
-                "acao_mitigadora": (
-                    "Tratar nao_identificado como categoria analítica; "
-                    "imputar horas_contratuais pela mediana da CBO quando necessário."
-                ),
-            },
-            "2_consistencia": {
-                "score": "98.2%",
-                "pontos_fortes": (
-                    "Eliminação de vínculos do setor público (estatutários) que enviesariam o mercado privado. "
-                    "Expurgo de 14.496 vínculos abandonados e tratamento de 49 registros com reais/SM trocados."
-                ),
-                "vulnerabilidades": "Possíveis duplicidades de vínculo de tempo parcial simultâneos.",
-                "acao_mitigadora": "Priorizar o vínculo com maior tempo de emprego e horas na modelagem salarial.",
-            },
-            "3_acuracia": {
-                "score": "91.5%",
-                "pontos_fortes": "Dados oficiais de folha de pagamento declarados pelas empresas via eSocial.",
-                "vulnerabilidades": (
-                    "Remuneração média inclui 13º proporcional e bônus variáveis; "
-                    "ausência de benefícios indiretos (PLR, stock options)."
-                ),
-                "acao_mitigadora": (
-                    "Utilizar transformação logarítmica e predição por faixas percentílicas (P20 a P80)."
-                ),
-            },
-            "4_unicidade": {
-                "score": "97.0%",
-                "pontos_fortes": "Identificação unificada de vínculos contratuais dentro do setor privado.",
-                "vulnerabilidades": "Múltiplos empregos por trabalhador (multiemprego comum em TI).",
-                "acao_mitigadora": "Tratar explicitamente o status ativo_31_12 e o tipo de contrato.",
-            },
-            "5_atualidade_timeliness": {
-                "score": "80.0%",
-                "pontos_fortes": "Base de 2025 divulgada pelo MTE em maio de 2026.",
-                "vulnerabilidades": "Defasagem natural de 12 a 16 meses para o mercado de tecnologia e IA.",
-                "acao_mitigadora": "Deflacionamento pelo INPC-IBGE e acoplamento ao Novo CAGED (mensal).",
-            },
-            "6_validade_e_privacidade_lgpd": {
-                "score": "99.0%",
-                "pontos_fortes": "Microdados anonimizados sem CPF/PIS ou nomes de empresas nos arquivos finais.",
-                "vulnerabilidades": (
-                    "Risco de reidentificação (small-cell problem) em cruzamentos de família CBO x UF x sexo "
-                    "feminino x raça indígena/preta em UFs com n < 10."
-                ),
-                "acao_mitigadora": (
-                    "Regra estrita de k-anonimato (k >= 10): supressão automática "
-                    "e agregação regional no módulo do RF-08."
-                ),
-            },
-        },
-    }
-
-
 if __name__ == "__main__":
-    print("=== MÓDULO EDA RAIS STEM 2025 (ISSUE #3) ===")
+    print("=== MÓDULO EDA RAIS STEM 2025 (ISSUES #3 / #101) ===")
     familias = carregar_familias_stem()
     print(f"Famílias STEM carregadas de config/stem_cbo.csv: {len(familias)}")
-
-    dq = gerar_relatorio_qualidade_rais_stem()
-    print("\n--- Relatório de Qualidade de Dados ---")
-    print(f"Score Geral: 93.8% | Vínculos: {dq['volume_total_vinculos']:,}")
