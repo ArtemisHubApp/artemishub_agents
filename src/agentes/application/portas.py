@@ -8,7 +8,8 @@ from typing import Any, Protocol
 
 from src.agentes.domain.intencao import GruposDeOcupacao
 from src.agentes.domain.leitura import Leitura
-from src.agentes.domain.modelos import DadosSalariais, Evidencia, Lembranca, PedidoDeRascunho
+from src.agentes.domain.modelos import DadosSalariais, Evidencia, FaixaSalarial, Lembranca, PedidoDeRascunho
+from src.agentes.domain.perfil import PerfilInformado
 
 
 class FonteIndisponivel(RuntimeError):
@@ -26,6 +27,16 @@ class ConsultaSalarial(Protocol):
         """Como `buscar_ocupacao`, mas as variantes de uma mesma palavra contam uma vez só."""
 
     def consultar(self, cbo_familia: str, uf: str, salario: float | None) -> DadosSalariais: ...
+
+
+class EstimadorDeFaixa(Protocol):
+    """Modelo de faixa salarial (#52/#53): a faixa para negociar e a de mercado para o perfil dela (#54).
+
+    Fica ao lado da `ConsultaSalarial`, não no lugar dela: os números da RAIS por sexo continuam (diferença bruta,
+    negociação). Devolve None quando o modelo não consegue estimar (CBO fora do treino, por exemplo).
+    """
+
+    def estimar(self, cbo: str, uf: str, perfil: PerfilInformado, salario: float | None) -> FaixaSalarial | None: ...
 
 
 class Redator(Protocol):

@@ -8,6 +8,7 @@ import unicodedata
 from src.agentes.domain.formatacao import brl
 from src.agentes.domain.guardrail import verificar_entrada
 from src.agentes.domain.modelos import DadosSalariais, Evidencia, Intencao
+from src.agentes.domain.perfil import ROTULO_ESCOLARIDADE, PerfilInformado
 from src.agentes.domain.validacao import CITACAO
 
 MSG_FORA_DE_ESCOPO = (
@@ -51,6 +52,10 @@ def _fontes(texto: str, evidencias: list[Evidencia], dados: DadosSalariais | Non
     linhas = [f"- {_referencia(e)}" for e in evidencias if e.id in citadas]
     if "RAIS" in citadas and dados:
         linhas.append(f"- RAIS: {dados['fonte']}, {dados['ano']}.")
+        if dados.get("faixa"):
+            faixa = dados["faixa"]
+            linhas.append(f"- Faixa para negociar: modelo do Artemis treinado com a {faixa['fonte']} "
+                          f"(valores de {faixa['mes_referencia']}, corrigidos pelo IPCA).")
     return linhas
 
 
@@ -101,14 +106,34 @@ def acolhimento_valido(frase: str) -> bool:
     return not _PROIBIDAS.search(texto) and verificar_entrada(frase) is None
 
 
-def linha_considerei(grupo: str, uf: str, salario_informado: float | None, *, estado_pedido: bool = False) -> str:
-    """O que a Artemis entendeu: grupo da CBO, local e salário. Só usa dados da consulta, nunca o texto da usuária."""
+_CONVITE = {"escolaridade": "a sua escolaridade", "experiencia": "há quanto tempo você atua na área"}
+
+
+def linha_considerei(grupo: str, uf: str, salario_informado: float | None, *, estado_pedido: bool = False,
+                     perfil: PerfilInformado | None = None, faltando: tuple[str, ...] = ()) -> str:
+    """O que a Artemis entendeu: grupo da CBO, local, salário e perfil. Só usa dados já conferidos, nunca o texto dela.
+
+    `faltando` (#54) é o que o modelo ainda precisa para a faixa do perfil: vira um convite, sem travar a conversa.
+    """
     brasil = uf == "BR"
     partes = [grupo.lower(), "Brasil" if brasil else uf]
     if salario_informado is not None:
         partes.append(f"salário de {brl(salario_informado)}")
+    if perfil and perfil.horas_semanais is not None:
+        partes.append(f"{perfil.horas_semanais:g} h por semana".replace(".", ","))
+    if perfil and perfil.experiencia_anos is not None:
+        anos = perfil.experiencia_anos
+        partes.append("sem experiência" if anos == 0 else f"{anos:g} {'ano' if anos == 1 else 'anos'} de experiência"
+                      .replace(".", ","))
+    if perfil and perfil.escolaridade is not None:
+        partes.append(ROTULO_ESCOLARIDADE.get(perfil.escolaridade, perfil.escolaridade.replace("_", " ")))
     linha = f"{_MARCA_CONSIDEREI} {' · '.join(partes)}."
-    return linha + " Me diga o seu estado e eu refino." if brasil and not estado_pedido else linha
+    if brasil and not estado_pedido:
+        linha += " Me diga o seu estado e eu refino."
+    pedir = [_CONVITE[f] for f in faltando if f in _CONVITE]
+    if pedir:
+        linha += f" Se me disser {' e '.join(pedir)}, eu calculo a faixa para negociar do seu perfil."
+    return linha
 
 
 def oferta_da_resposta(salario: bool, direitos: bool) -> str | None:
@@ -122,7 +147,7 @@ def oferta_da_resposta(salario: bool, direitos: bool) -> str | None:
 
 def formatar_resposta(
     rascunho: str, evidencias: list[Evidencia], dados: DadosSalariais | None, *, contexto: Intencao | None = None,
-    acolhimento: str | None = None,
+    acolhimento: str | None = None, perfil: PerfilInformado | None = None,
 ) -> str:
     """Texto aprovado pela Validação, sem alteração, seguido de linha acolhedora, Considerei, limites, fontes e oferta.
 
@@ -133,9 +158,11 @@ def formatar_resposta(
         secoes.append(acolhimento if acolhimento and acolhimento_valido(acolhimento) else ACOLHIMENTO_PADRAO)
         informado = (dados.get("salario_informado") or {}).get("valor")
         secoes.append(linha_considerei(dados["cbo_familia_nome"], dados["uf_usada"], informado,
-                                       estado_pedido=dados.get("uf_pedida", "BR") != "BR"))
-    if dados and dados.get("avisos") and "[RAIS]" in rascunho:
-        secoes.append("**Limites dos dados**\n" + "\n".join(f"- {aviso}" for aviso in dados["avisos"]))
+                                       estado_pedido=dados.get("uf_pedida", "BR") != "BR", perfil=perfil,
+                                       faltando=tuple(dados.get("faixa_faltando") or ())))
+    avisos = [*(dados or {}).get("avisos", []), *((dados or {}).get("faixa") or {}).get("avisos", [])]
+    if avisos and "[RAIS]" in rascunho:
+        secoes.append("**Limites dos dados**\n" + "\n".join(f"- {aviso}" for aviso in avisos))
     fontes = _fontes(rascunho, evidencias, dados)
     if fontes:
         secoes.append("**Fontes**\n" + "\n".join(fontes))

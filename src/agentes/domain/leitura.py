@@ -15,6 +15,7 @@ from src.agentes.domain.intencao import (
     interpretar,
     termo_de_ocupacao,
 )
+from src.agentes.domain.perfil import sem_perfil
 
 ASSUNTOS = ("salario", "direitos", "curriculo", "negociacao", "outro")
 ModoIntencao = Literal["desligada", "sombra", "ligada"]
@@ -49,7 +50,9 @@ def validar_leitura(bruto: object) -> Leitura | None:
 
 
 def leitura_das_regras(pergunta: str) -> Leitura:
-    intencao = interpretar(pergunta)
+    # sem a jornada e a experiência: "jornada de 30 h" não é tema de direitos e "anos" não é cargo (#54)
+    sem_dados_do_perfil = sem_perfil(pergunta)
+    intencao = interpretar(sem_dados_do_perfil)
     refere_curriculo = pede_analise(pergunta)
     assuntos = {
         nome
@@ -59,7 +62,7 @@ def leitura_das_regras(pergunta: str) -> Leitura:
     }
     return Leitura(
         assuntos=frozenset(assuntos or {"outro"}),
-        cargo=termo_de_ocupacao(pergunta) or None,
+        cargo=termo_de_ocupacao(sem_dados_do_perfil) or None,
         uf=extrair_uf(pergunta),
         salario_informado=extrair_salario(pergunta),
         refere_curriculo=refere_curriculo,
