@@ -540,24 +540,74 @@
       "total_combinacoes_com_dados": 3161,
       "n_menor_10": 704,
       "pct_menor_10": 22.27,
-      "recomendacao_lgpd": "Obrigatoriedade de supressão diferencial ou agregação regional quando n < 10"
+      "recomendacao_lgpd": "Recomendação: aplicar supressão ou agregação regional no RF-08 quando n < 10."
     }
+  },
+  "qualidade": {
+    "total_vinculos": 2478804,
+    "horas_contratuais_nulo_n": 117428,
+    "horas_contratuais_nulo_pct": 4.74,
+    "raca_nao_identificado_n": 35234,
+    "raca_nao_identificado_pct": 1.42,
+    "outliers_pct": 5.9,
+    "small_cells_cbo_uf_sexo_pct": 22.27
   },
   "oaxaca_blinder_superior": {
     "n_amostra": 60000,
+    "covariaveis": [
+      "stem_area",
+      "cbo_familia",
+      "uf",
+      "tempo_emprego_meses",
+      "idade",
+      "horas_contratuais"
+    ],
     "gap_total_log": 0.1609,
     "gap_bruto_pct_equivalente": 17.45,
-    "parcela_explicada_dotacoes_pct": 28.61,
-    "parcela_nao_explicada_pct": 71.39,
-    "gap_salario_liquido_nao_explicado_pct": 12.17,
-    "r2_modelo_masculino": 0.2711,
-    "r2_modelo_feminino": 0.2989,
-    "nota_interpretacao": "Parcela não explicada (compatível com discriminação, mas não só; inclui variáveis omitidas como experiência real, fluência em idiomas e negociação)."
+    "parcela_explicada_dotacoes_pct": 41.62,
+    "parcela_nao_explicada_pct": 58.38,
+    "gap_salario_liquido_nao_explicado_pct": 9.85,
+    "r2_modelo_masculino": 0.3144,
+    "r2_modelo_feminino": 0.3323,
+    "nota_interpretacao": "Parcela não explicada pelas variáveis observadas na RAIS; inclui fatores não observados na base (como experiência prévia, especialização técnica, fluência em idiomas e negociação) além de possíveis diferenças de retorno no mercado."
   },
   "proposta_meta_r2": {
-    "r2_baseline_linear": 0.4738,
-    "r2_gradient_boosting": 0.5745,
-    "faixa_meta_recomendada": "[0.55, 0.65]",
-    "justificativa": "Microdados salariais individuais possuem teto econométrico intrínseco (unobserved heterogeneity: soft skills, negociação, nicho técnico). R² acima de 0.70 na RAIS individual indica vazamento de dados (data leakage) ou overfitting."
+    "n_amostra": 80000,
+    "test_size": 0.25,
+    "sem_atributos_protegidos": {
+      "features_categoricas": [
+        "nivel",
+        "stem_area",
+        "cbo_familia",
+        "uf",
+        "escolaridade"
+      ],
+      "features_numericas": [
+        "tempo_emprego_meses",
+        "idade",
+        "horas_contratuais"
+      ],
+      "r2_baseline_linear": 0.5069,
+      "r2_gradient_boosting": 0.5988
+    },
+    "com_atributos_protegidos": {
+      "features_categoricas": [
+        "nivel",
+        "stem_area",
+        "cbo_familia",
+        "uf",
+        "escolaridade",
+        "sexo",
+        "raca_cor"
+      ],
+      "features_numericas": [
+        "tempo_emprego_meses",
+        "idade",
+        "horas_contratuais"
+      ],
+      "r2_baseline_linear": 0.5117,
+      "r2_gradient_boosting": 0.6023
+    },
+    "justificativa": "Microdados salariais individuais possuem heterogeneidade não observada (especialização técnica, negociação, porte da empresa). Os dois cenários permitem definir a meta a partir do modelo sem atributos protegidos (sexo e raça/cor)."
   }
 }
