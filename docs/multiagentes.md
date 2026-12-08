@@ -299,7 +299,7 @@ Os nomes são estáveis: filtros, dashboards e avaliadores dependem deles.
 
 ### Ambientes, metadata e scores
 
-- **Environment:** `development` (padrão) ou `demo`, com `--ambiente demo` no chat e na demo (`uv run python -m src.agentes.chat --ambiente demo`). `production` é só da API (`LANGFUSE_TRACING_ENVIRONMENT=production`). No Langfuse, o seletor de environment no topo separa os traces da apresentação dos testes.
+- **Environment:** `development` (padrão) ou `demo`, com `--ambiente demo` no chat e na demo (`uv run python -m src.agentes.chat --ambiente demo`). `staging` e `production` são só da API: o deploy define `LANGFUSE_TRACING_ENVIRONMENT=staging` ou `production` (sem a variável, cai em `development`). No Langfuse, o seletor de environment no topo separa os traces da apresentação dos testes.
 - **Release:** o hash curto do commit em execução (`LANGFUSE_RELEASE`), para comparar versões.
 - **Metadata do trace:** interface (`chat`, `demo` ou `api`), redator, modelo, modo do RAG, label do prompt, intenção, família da CBO, ocupação, UF pedida e UF usada, número de evidências e se havia salário informado. O valor do salário não entra na metadata nem nos scores (dado pessoal). Atenção: a pergunta vai como entrada do trace e os dados salariais vão na generation, então um salário escrito na pergunta aparece no Langfuse.
 - **Scores por trace:** `validacao_aprovada`, `tentativas`, `abstencao`, `bloqueada` e `fora_de_escopo`. São rótulos definidos depois da execução, por isso são scores e não tags; servem para filtrar e montar painéis (por exemplo, taxa de abstenção por ocupação).

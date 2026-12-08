@@ -21,7 +21,7 @@ from src.agentes.domain.modelos import Lembranca
 NOME_TRACE = "responder-pergunta"
 TAGS = ["prototipo-multiagente"]
 AMBIENTES = ("development", "demo")  # chat e demo
-AMBIENTES_DA_API = (*AMBIENTES, "production")
+AMBIENTES_DA_API = (*AMBIENTES, "staging", "production")
 
 Contexto = dict[str, str]
 """Como a pergunta foi atendida: interface (chat/demo), redator, modelo, modo do RAG, label do prompt."""
@@ -47,7 +47,7 @@ def configurar_ambiente(ambiente: str | None, release: str | None = None,
     escolhido = ambiente or os.getenv("LANGFUSE_TRACING_ENVIRONMENT") or "development"
     if escolhido not in aceitos:
         raise ValueError(f"Ambiente {escolhido!r} não é aceito aqui; use {', '.join(aceitos)} "
-                         "(production é só da API).")
+                         "(staging e production são só da API).")
     os.environ["LANGFUSE_TRACING_ENVIRONMENT"] = escolhido
     os.environ.setdefault("LANGFUSE_RELEASE", release or release_atual())
 
