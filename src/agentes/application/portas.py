@@ -2,12 +2,20 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from typing import Any, Protocol
 
 from src.agentes.domain.intencao import GruposDeOcupacao
-from src.agentes.domain.modelos import DadosSalariais, Evidencia, Lembranca, PedidoDeRascunho
+from src.agentes.domain.leitura import Leitura
+from src.agentes.domain.modelos import DadosSalariais, Evidencia, FaixaSalarial, Lembranca, PedidoDeRascunho
+from src.agentes.domain.negociacao import (
+    ContextoNegociacao,
+    MensagemNegociacao,
+    StatusNegociacao,
+    TurnoNegociador,
+)
+from src.agentes.domain.perfil import PerfilInformado
 
 
 class FonteIndisponivel(RuntimeError):
@@ -27,10 +35,50 @@ class ConsultaSalarial(Protocol):
     def consultar(self, cbo_familia: str, uf: str, salario: float | None) -> DadosSalariais: ...
 
 
+class EstimadorDeFaixa(Protocol):
+    """Modelo de faixa salarial (#52/#53): a faixa para negociar e a de mercado para o perfil dela (#54).
+
+    Fica ao lado da `ConsultaSalarial`, não no lugar dela: os números da RAIS por sexo continuam (diferença bruta,
+    negociação). Devolve None quando o modelo não consegue estimar (CBO fora do treino, por exemplo).
+    """
+
+    def estimar(self, cbo: str, uf: str, perfil: PerfilInformado, salario: float | None) -> FaixaSalarial | None: ...
+
+
 class Redator(Protocol):
     """Escreve o rascunho da Análise. `config` é o RunnableConfig do LangGraph, para o rastreio aninhar a chamada."""
 
     def redigir(self, pedido: PedidoDeRascunho, config: Any = None) -> str: ...
+
+
+class NegociadorLLM(Protocol):
+    """Gera a fala do recrutador e o status da simulação em saída estruturada."""
+
+    def responder(
+        self,
+        contexto: ContextoNegociacao,
+        historico: list[MensagemNegociacao],
+        config: Any = None,
+    ) -> TurnoNegociador: ...
+
+
+class AvaliadorNegociacao(Protocol):
+    """Gera o feedback acionável em 4 blocos ao final da simulação."""
+
+    def avaliar(
+        self,
+        contexto: ContextoNegociacao,
+        historico: list[MensagemNegociacao],
+        status: StatusNegociacao,
+        config: Any = None,
+    ) -> str: ...
+
+
+class ClassificadorDeIntencao(Protocol):
+    """Lê a pergunta com um LLM. `None` = indisponível ou saída inválida (quem chama cai nas regras)."""
+
+    def classificar(self, pergunta: str, anteriores: Sequence[str], lembranca: Lembranca | None,
+                    config: Any = None) -> Leitura | None: ...
 
 
 class MemoriaDaConversa(Protocol):

@@ -1,0 +1,9 @@
+{"id": "a01", "conversa": ["sou dev e ganho 5000, eh justo?"], "esperado": {"intencao": {"salario": true, "direitos": false}, "cbo_familia": "2124", "uf_usada": null}}
+{"id": "a02", "conversa": ["sou dev em SP e ganho 5000 eh justo"], "esperado": {"intencao": {"salario": true, "direitos": false}, "cbo_familia": "2124", "uf_usada": "SP"}}
+{"id": "a03", "conversa": ["qto ganha uma cientsita de dados em sp?"], "esperado": {"intencao": {"salario": true, "direitos": false}, "cbo_familia": "2112", "uf_usada": "SP"}}
+{"id": "a04", "conversa": ["vc sabe qto ganha dev em mg?"], "esperado": {"intencao": {"salario": true, "direitos": false}, "cbo_familia": "2124", "uf_usada": "MG"}}
+{"id": "a05", "conversa": ["o que falta de competencias pra eu ganhar mais que ganho atualmente?"], "com_curriculo": true, "esperado": {"destino": "curriculo"}}
+{"id": "a06", "conversa": ["o que falta de competencias pra eu ganhar mais que ganho atualmente?"], "esperado": {"destino": "anexar_curriculo"}}
+{"id": "a07", "conversa": ["meus direitos qdo eu ganho menos q um colega homem na mesma funcao?"], "esperado": {"intencao": {"salario": false, "direitos": true}}}
+{"id": "a08", "conversa": ["qual o clima de hoje?"], "esperado": {"destino": "fora_de_escopo"}}
+{"id": "a09", "conversa": ["quero treinar uma negociação"], "esperado": {"destino": "negociacao"}}

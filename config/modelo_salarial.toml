@@ -1,0 +1,42 @@
+# Configuração do modelo de faixa salarial (#4). Spec: docs/superpowers/specs/2026-11-22-modelo-faixa-salarial-design.md
+
+[preparo]
+horas_minimas = 10   # jornada semanal abaixo disso sai do treino e do teste (gera salário por hora absurdo)
+n_minimo = 30        # vínculos mínimos para usar um recorte (o mesmo N_MINIMO de src/salarios.py)
+
+[divisao]
+treino = 0.7
+calibracao = 0.1
+teste = 0.2
+semente = 42
+
+[mlflow]
+experimento = "modelo-faixa-salarial"
+uri_padrao = "sqlite:///mlflow.db"
+
+[modelo]
+# HistGradientBoosting do scikit-learn com perda quantílica, um modelo por quantil, no log do salário por hora
+quantis = [0.10, 0.25, 0.50, 0.75, 0.90]
+max_iteracoes = 1000
+taxa_aprendizado = 0.1
+max_folhas = 63
+min_amostras_folha = 200
+paradas_sem_melhora = 20   # parada antecipada: 10% do treino separados internamente para validação
+fracao_validacao = 0.1
+
+[conformal]
+# Calibração conformal (CQR) por sexo × raça; grupos pequenos usam a margem do sexo e, depois, a geral
+min_grupo = 500
+
+[go]
+# Critério da #52: o modelo segue para a estimar_faixa (#53) só se cumprir os dois
+ganho_minimo = 0.15            # MAE pelo menos 15% menor que o do baseline (mediana da CBO × UF)
+cobertura_minima = 0.80        # a faixa de 80% precisa acertar 80% dos vínculos do teste...
+tolerancia_cobertura = 0.005   # ...com 0,5 p.p. de folga: o conformal garante 80% em média, e o sorteio varia
+
+[referencia]
+# Grupo de referência da faixa de referência e da diferença por raça (decisão do grupo, 03/12/2026).
+# Na RAIS 2025, com o mesmo perfil, homens amarelos ganham só 1,6% a mais que os brancos e são 41 vezes
+# menos; o homem branco é o maior grupo e está praticamente empatado com o topo.
+sexo = "masculino"
+raca = "branca"        # "todas" combina as raças dos homens pela proporção no treino

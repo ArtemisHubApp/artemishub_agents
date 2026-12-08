@@ -37,5 +37,17 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - name: Instalar o Tesseract (teste do leitor com OCR de verdade)
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-por
-      - run: uv sync --locked --dev
+      - run: uv sync --locked --dev --group ml
       - run: uv run pytest -q
+
+  pipelines:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          python-version: "3.12"
+      - run: uv sync --directory pipelines --locked --dev
+      - run: uv run --directory pipelines pytest -q
+      - run: uv run --directory pipelines pytest -q -m e2e
