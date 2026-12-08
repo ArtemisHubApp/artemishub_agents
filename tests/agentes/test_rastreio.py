@@ -1,5 +1,6 @@
 """Rastreio no Langfuse: ambiente, release, atributos, metadata e scores (funções puras, sem rede)."""
 
+import os
 import subprocess
 
 import pytest
@@ -196,3 +197,17 @@ def test_api_aceita_production(monkeypatch):
     configurar_ambiente(None, aceitos=AMBIENTES_DA_API)
     monkeypatch.delenv("LANGFUSE_PUBLIC_KEY", raising=False)
     criar_rastreador(aceitos=AMBIENTES_DA_API)
+
+
+@pytest.mark.parametrize("ambiente", ["staging", "production"])
+def test_api_aceita_staging_e_production(monkeypatch, ambiente):
+    monkeypatch.setenv("LANGFUSE_TRACING_ENVIRONMENT", ambiente)
+    monkeypatch.setenv("LANGFUSE_RELEASE", "x")
+    configurar_ambiente(None, aceitos=AMBIENTES_DA_API)
+    assert os.environ["LANGFUSE_TRACING_ENVIRONMENT"] == ambiente
+
+
+@pytest.mark.parametrize("ambiente", ["staging", "production"])
+def test_chat_e_demo_recusam_staging_e_production(ambiente):
+    with pytest.raises(ValueError, match=ambiente):
+        configurar_ambiente(ambiente, release="x")
