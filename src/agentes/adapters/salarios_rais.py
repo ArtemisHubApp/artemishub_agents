@@ -9,6 +9,7 @@ from functools import cached_property
 import pandas as pd
 
 from src import salarios
+from src.agentes.domain.intencao import GruposDeOcupacao
 from src.agentes.domain.modelos import DadosSalariais
 
 SEMELHANCA_MINIMA = 0.8  # "cientsita" → "cientista"; abaixo disso a palavra fica como veio
@@ -45,6 +46,17 @@ class ConsultaRais:
 
     def buscar_ocupacao(self, termo: str) -> list[dict[str, str]]:
         return salarios.buscar_ocupacao(self._corrigir(termo), self._ocupacoes)
+
+    def buscar_ocupacao_por_grupos(self, grupos: GruposDeOcupacao) -> list[dict[str, str]]:
+        """Busca sem achatar as variantes que pertencem a um mesmo conceito extraído."""
+        corrigidos = []
+        for grupo in grupos:
+            # A primeira forma é a palavra original; variantes geradas não devem ganhar
+            # uma correção aproximada que as converta em outro conceito da CBO.
+            formas = list(self._corrigir(grupo[0]).split()) if grupo else []
+            formas.extend(grupo[1:])
+            corrigidos.append(tuple(dict.fromkeys(formas)))
+        return salarios.buscar_ocupacao_por_grupos(tuple(corrigidos), self._ocupacoes)
 
     def consultar(self, cbo_familia: str, uf: str, salario: float | None) -> DadosSalariais:
         return salarios.consultar(cbo_familia, uf, salario=salario, tabela=self._tabela, ano=self.ano)

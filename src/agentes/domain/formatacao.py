@@ -32,4 +32,22 @@ def numeros_permitidos(dados: DadosSalariais | None) -> tuple[set[float], set[fl
     if informado.get("valor") is not None:
         valores.add(round(float(informado["valor"]), 2))
     percentuais |= {round(abs(float(v)), 1) for k, v in informado.items() if k.startswith("vs_mediana_")}
+    faixa = dados.get("faixa")
+    if faixa:
+        valores |= {v for f in faixas_do_modelo(faixa) for v in f.values()}
+        percentuais |= {abs(faixa["diferenca_pct"])} | percentuais_por_raca(faixa)
+        comparacao = faixa.get("salario_informado") or {}
+        percentuais |= {abs(v) for k, v in comparacao.items() if k.startswith("vs_")}
     return valores, percentuais
+
+
+def faixas_do_modelo(faixa: dict) -> list[dict[str, float]]:
+    """As faixas (p25, p50 e p75) que o modelo devolveu: base de 40 h e, se houver, na jornada dela."""
+    faixas = [faixa["referencia"], faixa["mercado"]]
+    if faixa.get("na_jornada"):
+        faixas += [faixa["na_jornada"]["referencia"], faixa["na_jornada"]["mercado"]]
+    return faixas
+
+
+def percentuais_por_raca(faixa: dict) -> set[float]:
+    return {abs(linha["diferenca_pct"]) for linha in faixa.get("diferenca_bruta_por_raca", [])}

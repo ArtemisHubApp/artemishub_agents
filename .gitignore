@@ -12,3 +12,10 @@ __pycache__/
 .airflow/
 data/airflow_local/
 pipelines/.venv/
+# Modelo salarial: experimentos do MLflow local (gerados, não versionados)
+mlflow.db
+mlruns/
+# o pacote do modelo salarial vai para o DVC/DagsHub; só o ponteiro .dvc vai para o git
+/models/*
+!/models/*.dvc
+!/models/.gitignore

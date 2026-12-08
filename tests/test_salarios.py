@@ -1,6 +1,7 @@
 import pandas as pd
 import pytest
 
+import src.salarios as salarios
 from src.salarios import BRASIL, TODOS, agregar, buscar_ocupacao, consultar, listar_ocupacoes
 
 
@@ -108,3 +109,88 @@ def test_lista_ocupacoes_desempata_por_cbo_crescente():
     ocupacoes = listar_ocupacoes(dados)
 
     assert ocupacoes["cbo"].tolist() == ["900001", "900002", "212405", "317110"]
+def _buscar_por_grupos(grupos, ocupacoes):
+    busca = getattr(salarios, "buscar_ocupacao_por_grupos", None)
+    assert callable(busca), "o ranqueador ainda não aceita grupos de variantes"
+    return busca(grupos, ocupacoes)
+
+
+def _ocupacao(cbo, nome, familia, n):
+    return {"cbo": cbo, "cbo_nome": nome, "cbo_familia": familia,
+            "cbo_familia_nome": familia, "n": n}
+
+
+def test_quimica_escolhe_quimico_mesmo_com_mais_vinculos_em_engenheiro_quimico():
+    ocupacoes = pd.DataFrame([
+        _ocupacao("213205", "Químico", "2132", 10),
+        _ocupacao("214505", "Engenheiro químico", "2145", 1000),
+    ])
+
+    resultado = _buscar_por_grupos((("quimica", "quimico"),), ocupacoes)
+
+    assert resultado[0]["cbo_familia"] == "2132"
+
+
+def test_engenheira_quimica_prioriza_cobertura_dos_dois_conceitos():
+    ocupacoes = pd.DataFrame([
+        _ocupacao("213205", "Químico", "2132", 1000),
+        _ocupacao("214505", "Engenheiro químico", "2145", 1),
+    ])
+
+    resultado = _buscar_por_grupos((
+        ("engenheira", "engenheiro"), ("quimica", "quimico"),
+    ), ocupacoes)
+
+    assert resultado[0]["cbo_familia"] == "2145"
+
+
+def test_tecnica_quimica_escolhe_tecnico_quimico_com_maior_especificidade():
+    ocupacoes = pd.DataFrame([
+        _ocupacao("311105", "Técnico químico", "3111", 1),
+        _ocupacao("301110", "Técnico de laboratório de análises físico-químicas (materiais de construção)",
+                  "3011", 10000),
+    ])
+
+    resultado = _buscar_por_grupos((
+        ("tecnica", "tecnico"), ("quimica", "quimico"),
+    ), ocupacoes)
+
+    assert resultado[0]["cbo_familia"] == "3111"
+
+
+def test_variantes_da_mesma_palavra_contam_como_um_grupo():
+    pontuar = getattr(salarios, "_pontuar_ocupacao", None)
+    assert callable(pontuar), "a pontuação por grupos ainda não está disponível para teste"
+
+    cobertura, precisao, excesso = pontuar(
+        "Técnica técnico química químico",
+        (("tecnica", "tecnico"), ("quimica", "quimico")),
+    )
+
+    assert cobertura == 2
+    assert precisao == 1.0
+    assert excesso == 0
+
+
+# Pedaço de palavra não é a palavra: "engenheiro" dentro de "bioengenheiro", "ti" dentro de "estatístico".
+
+def test_palavra_nao_casa_no_meio_de_outra():
+    ocupacoes = pd.DataFrame([
+        _ocupacao("201105", "Bioengenheiro", "2011", 900),
+        _ocupacao("214205", "Engenheiro civil", "2142", 10),
+        _ocupacao("211205", "Estatístico", "2112", 900),
+    ])
+
+    assert _buscar_por_grupos((("engenheira", "engenheiro"),), ocupacoes)[0]["cbo_familia"] == "2142"
+    assert _buscar_por_grupos((("ti",),), ocupacoes) == []
+
+
+def test_palavra_longa_casa_pelo_inicio_e_sigla_curta_so_inteira():
+    ocupacoes = pd.DataFrame([
+        _ocupacao("311105", "Técnico em análises físico-químicas", "3111", 1),
+        _ocupacao("142505", "Gerente de TI", "1425", 1),
+        _ocupacao("999999", "Gerente de tinturaria", "9999", 900),
+    ])
+
+    assert _buscar_por_grupos((("quimica",),), ocupacoes)[0]["cbo_familia"] == "3111"
+    assert _buscar_por_grupos((("gerente",), ("ti",)), ocupacoes)[0]["cbo_familia"] == "1425"

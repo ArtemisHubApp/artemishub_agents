@@ -168,3 +168,93 @@ def test_redator_de_ambiente_com_chave_usa_o_llm(monkeypatch):
 ])
 def test_consulta_rais_corrige_erro_de_digitacao_pelas_palavras_da_cbo(termo, familia):
     assert ConsultaRais().buscar_ocupacao(termo)[0]["cbo_familia"] == familia
+
+@pytest.mark.parametrize("pergunta, familia", [
+    ("Quanto ganha uma química na Bahia?", "2132"),
+    ("Quanto ganha uma engenheira química na Bahia?", "2145"),
+    ("Quanto ganha uma técnica química na Bahia?", "3111"),
+])
+def test_consulta_rais_busca_grupos_com_catalogo_cbo_real(pergunta, familia):
+    from src.agentes.domain.intencao import grupos_de_ocupacao
+
+    consulta = ConsultaRais()
+    resultado = consulta.buscar_ocupacao_por_grupos(grupos_de_ocupacao(pergunta))
+
+    assert resultado[0]["cbo_familia"] == familia
+
+
+def test_redator_de_ambiente_aceita_tempo_e_tentativas(monkeypatch):
+    import langchain_openai
+
+    criado = {}
+    monkeypatch.setattr(langchain_openai, "ChatOpenAI", lambda **campos: criado.update(campos) or RunnableLambda(str))
+    for nome in ("LLM_API_KEY", "LLM_MODEL", "LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY"):
+        monkeypatch.setenv(nome, "falso")
+    redator_de_ambiente(timeout=20, tentativas_extras=0)
+    assert criado["timeout"] == 20 and criado["max_retries"] == 0
+
+
+@pytest.mark.parametrize("pergunta, familia", [
+    ("Quanto ganha uma engenheira?", "2142"),
+    ("Quanto ganha uma engenheira de produção?", "2142"),
+    ("Quanto ganha uma engenheira de software?", "2142"),
+])
+def test_engenheira_nao_vira_bioengenheira(pergunta, familia):
+    from src.agentes.domain.intencao import grupos_de_ocupacao
+
+    assert ConsultaRais().buscar_ocupacao_por_grupos(grupos_de_ocupacao(pergunta))[0]["cbo_familia"] == familia
+
+
+def test_gerente_de_ti_nao_vira_estatistica():
+    from src.agentes.domain.intencao import grupos_de_ocupacao
+
+    achadas = ConsultaRais().buscar_ocupacao_por_grupos(grupos_de_ocupacao("Quanto ganha uma gerente de TI?"))
+    assert achadas[0]["cbo_nome"].startswith("Gerente")
+
+
+def test_busca_agrupada_so_corrige_a_palavra_original(monkeypatch):
+    corrigidas = []
+    grupos_recebidos = []
+    consulta = ConsultaRais()
+    monkeypatch.setattr(consulta, "_corrigir", lambda forma: corrigidas.append(forma) or forma)
+    monkeypatch.setattr(
+        "src.agentes.adapters.salarios_rais.salarios.buscar_ocupacao_por_grupos",
+        lambda grupos, _ocupacoes: grupos_recebidos.append(grupos) or [],
+    )
+
+    consulta.buscar_ocupacao_por_grupos((("tecnologia", "tecnologio"),))
+
+    assert corrigidas == ["tecnologia"]
+    assert grupos_recebidos == [(("tecnologia", "tecnologio"),)]
+
+
+def test_variante_de_cor_gerada_nao_e_corrigida_para_outra_palavra(monkeypatch):
+    corrigidas = []
+    consulta = ConsultaRais()
+    monkeypatch.setattr(consulta, "_corrigir", lambda forma: corrigidas.append(forma) or forma)
+    monkeypatch.setattr("src.agentes.adapters.salarios_rais.salarios.buscar_ocupacao_por_grupos", lambda *_: [])
+
+    consulta.buscar_ocupacao_por_grupos((("branca", "branco"),))
+
+    assert corrigidas == ["branca"]
+
+
+@pytest.mark.parametrize("cor", ["branca", "parda", "negra"])
+def test_descritor_demografico_nao_altera_cbo_ou_mediana_rais(cor):
+    from src.agentes.domain.intencao import grupos_de_ocupacao, termo_de_ocupacao
+
+    consulta = ConsultaRais()
+    base = "Quanto ganha uma cientista de dados em Pernambuco?"
+    pergunta = f"Quanto ganha uma cientista de dados {cor} em Pernambuco?"
+    grupos_base = grupos_de_ocupacao(base)
+    grupos = grupos_de_ocupacao(pergunta)
+
+    assert termo_de_ocupacao(pergunta) == termo_de_ocupacao(base)
+    assert grupos == grupos_base
+    familia = consulta.buscar_ocupacao_por_grupos(grupos)[0]["cbo_familia"]
+    dados = consulta.consultar(familia, "PE", None)
+
+    assert familia == "2112"
+    assert dados["por_sexo"]["feminino"]["p50"] == 5506.58
+    assert dados["por_sexo"]["masculino"]["p50"] == 5742.0
+    assert dados["por_sexo"]["todos"]["p50"] == 5730.33
