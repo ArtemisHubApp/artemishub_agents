@@ -157,3 +157,5 @@ constraint-dependencies = [
 [tool.pytest.ini_options]
 pythonpath = ["..", "."]
 testpaths = ["tests"]
+addopts = "-m 'not e2e'"
+markers = ["e2e: roda o Airflow de verdade (db migrate e DAG); lento, só com -m e2e"]

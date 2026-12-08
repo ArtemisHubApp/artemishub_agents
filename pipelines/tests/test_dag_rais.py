@@ -122,6 +122,7 @@ def test_dag_rais_nao_depende_do_modulo_de_fixtures():
     assert "fixtures_rais" not in codigo
 
 
+@pytest.mark.e2e
 def test_dag_rais_executa_ponta_a_ponta_com_ano_parametrizado_e_n_minimo_30(tmp_path):
     entrada = tmp_path / "entrada"
     saida = tmp_path / "saida"

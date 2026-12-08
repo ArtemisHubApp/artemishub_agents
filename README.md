@@ -146,7 +146,8 @@ PYTHONPATH="$PWD" \
 uv run --directory pipelines airflow standalone
 
 # 5. Rodar os testes isolados das DAGs (sem afetar `uv run pytest` da raiz)
-uv run --directory pipelines pytest -q
+uv run --directory pipelines pytest -q          # rápidos; pula o E2E
+uv run --directory pipelines pytest -q -m e2e   # só o E2E (Airflow de verdade; o CI roda os dois)
 ```
 
 ### Classificador de intenção

@@ -50,3 +50,4 @@ jobs:
           python-version: "3.12"
       - run: uv sync --directory pipelines --locked --dev
       - run: uv run --directory pipelines pytest -q
+      - run: uv run --directory pipelines pytest -q -m e2e
