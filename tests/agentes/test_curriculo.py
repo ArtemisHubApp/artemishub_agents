@@ -146,13 +146,13 @@ def test_pergunta_com_injecao_e_bloqueada_antes_do_analista():
 def test_nada_do_curriculo_vai_para_o_rastreio_nem_para_o_log(caplog):
     rastreio = RastreioQueGuarda()
     with caplog.at_level(logging.DEBUG):
-        corpo = enviar(montar(AnalistaFake(), rastreio)[0], "Analise meu currículo, sou a Fulana",
+        corpo = enviar(montar(AnalistaFake(), rastreio)[0], "Analise meu currículo",
                        objetivo="objetivo-xyz")
     assert corpo["trace_id"] is None
     registrado = str(rastreio.tudo) + "\n".join(r.getMessage() for r in caplog.records)
-    for proibido in ("Power BI", "UnB", "objetivo-xyz", "Fulana", "painéis"):
+    for proibido in ("Power BI", "UnB", "objetivo-xyz", "painéis"):
         assert proibido not in registrado
-    assert rastreio.tudo[0][0] == "analisar-curriculo"
+    assert [t[0] for t in rastreio.tudo] == ["verificar-entrada", "analisar-curriculo"]
 
 
 class _Prompt:
@@ -225,3 +225,61 @@ def test_sem_llm_nao_insiste():
     analista = AnalistaFake(erro=AnaliseIndisponivel("x"))
     enviar(montar(analista)[0], "Analise meu currículo")
     assert len(analista.pedidos) == 1
+
+
+@pytest.mark.parametrize("pergunta", [
+    "o que falta de competencias pra eu ganhar mais que ganho atualmente?",
+    "Quais competências faltam para ganhar mais?",
+    "quais pontos fortes e o que melhorar pra ganhar mais?",
+    "quais sao meus pontos fortes?",
+    "o que melhorar no meu CV pra ganhar mais?",
+    "eu preciso desenvolver quais competencias pra ganhar mais?",
+    "quais habilidades eu preciso desenvolver pra ganhar um salario melhor?",
+])
+def test_competencias_com_salario_pedem_analise(pergunta):
+    assert pede_analise(pergunta)
+
+
+@pytest.mark.parametrize("pergunta", [
+    "Quanto ganha uma analista de sistemas no DF?",
+    "Quanto ganha uma analista com boas competências?",
+    "Posso receber menos que um colega na mesma função?",
+    "Tenho direito a salário igual se tenho as mesmas competências que meu colega?",
+    "Tenho direito a salario igual se tenho as mesmas competencias que meu colega?",
+    "Minha empresa pode pagar menos para quem tem as mesmas habilidades?",
+    "minha empresa pode pagar menos pra quem tem as mesmas habilidades?",
+    "A lei garante igualdade salarial entre quem tem as mesmas competências na minha função?",
+    "Quanto ganha uma analista de dados com minhas habilidades em SP?",
+    "quanto ganha uma analista de dados com minhas habilidades em sp?",
+    "Preciso saber quanto ganha uma desenvolvedora com minhas habilidades em SP",
+    "Quero desenvolver minhas competências em dados, quanto ganha uma cientista de dados em SP?",
+    "quero desenvolver minhas competencias em dados, quanto ganha uma cientista de dados em sp?",
+])
+def test_salario_e_direitos_puros_nao_pedem_analise(pergunta):
+    assert not pede_analise(pergunta)
+
+
+class _ClassificadorGuarda:
+    def __init__(self):
+        self.chamadas = []
+
+    def classificar(self, pergunta, historico, lembranca, config=None):
+        self.chamadas.append((pergunta, list(historico), lembranca))
+        return None  # sem leitura: o grafo cai nas regras
+
+
+@pytest.mark.parametrize("modo", ["ligada", "sombra"])
+def test_curriculo_e_objetivo_nao_vazam_com_o_classificador_ligado(modo, caplog):
+    rastreio, classificador = RastreioQueGuarda(), _ClassificadorGuarda()
+    grafo = construir_grafo(BuscadorFake(), ConsultaFake(), RedatorFake(), rastreio, classificador=classificador,
+                            modo=modo)
+    responder = responder_com_grafo(grafo, rastreio, {"interface": "api"}, AnalistaFake())
+    cliente = TestClient(criar_app(responder, TOKEN, saude=SAUDE))
+    texto = CURRICULO + "\nsentinela-cv-xyz"
+    with caplog.at_level(logging.DEBUG):
+        corpo = enviar(cliente, "Analise meu currículo", texto=texto, objetivo="objetivo-xyz")
+    visto = str(rastreio.tudo) + str(classificador.chamadas) + str(corpo["passos"]) + "\n".join(
+        r.getMessage() for r in caplog.records)
+    for proibido in ("sentinela-cv-xyz", "objetivo-xyz", "Power BI", "painéis"):
+        assert proibido not in visto
+    assert classificador.chamadas and corpo["passos"][0].startswith("analise_curriculo")

@@ -10,6 +10,8 @@ on:
       - .dvcignore
       - config/**
       - data/**
+      - models/*.dvc
+      - src/modelo_salarial/**
       - src/rais_*.py
       - src/salarios.py
       - pyproject.toml
@@ -21,6 +23,8 @@ on:
       - .dvcignore
       - config/**
       - data/**
+      - models/*.dvc
+      - src/modelo_salarial/**
       - src/rais_*.py
       - src/salarios.py
       - pyproject.toml
@@ -57,6 +61,19 @@ jobs:
           uv run --locked dvc pull \
             data/processed/rais_stem_2025_brasil.parquet.dvc \
             data/processed/rais_stem_2025_brasil.json.dvc
+      - name: Conferir o pacote do modelo salarial
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+        # enquanto o ponteiro não existir (o pacote ainda não foi publicado), o passo só avisa
+        run: |
+          if [[ ! -f models/faixa_salarial_2025.dvc ]]; then
+            echo "::notice::models/faixa_salarial_2025.dvc ainda não existe: o modelo salarial não foi publicado no DVC."
+            exit 0
+          fi
+          uv run --locked dvc pull models/faixa_salarial_2025.dvc
+          uv run --locked python -m src.modelo_salarial estimar --ano 2025 --cbo 212405 --uf DF \
+            --escolaridade superior_completo --experiencia 5
       - name: Conferir tabelas agregadas
         run: |
           uv run --locked python -m src.salarios gerar --ano 2025
