@@ -89,6 +89,15 @@ uv run uvicorn src.agentes.adapters.api:app --port 8011
 curl http://127.0.0.1:8011/health     # {"status":"ok","rag":true,"llm":true,"rastreio":true}
 ```
 
+### Imagens Docker e GHCR
+
+O [agents.Dockerfile](agents.Dockerfile) empacota a API dos agentes com as tabelas agregadas da RAIS (`data/agregados/`), o índice do RAG pré-construído (revisão pinada em `uv.lock`) e o cache do modelo MiniLM, executando como usuário não-root `agentes` (código, `.venv` e cache somente leitura; escrita restrita a `/app/indice` para o SQLite do ChromaDB). No `push` para `main`, pelo workflow `Release` (com tags `X.Y.Z` e `X.Y`) ou por `workflow_dispatch`, [.github/workflows/image.yml](.github/workflows/image.yml) publica `ghcr.io/artemishubapp/artemis-agents` e `ghcr.io/artemishubapp/artemis-leitor` (`linux/amd64`); em `pull_request` sobre os arquivos de build, apenas valida as imagens sem publicar:
+
+```bash
+docker build -f agents.Dockerfile -t artemis-agents .
+docker run --rm --env-file .env -p 8011:8011 artemis-agents
+```
+
 Precisa de `ARTEMIS_AGENTS_TOKEN` (16 caracteres ou mais), o mesmo do backend. No `.env` do backend, aponte `ARTEMIS_AGENTS_URL` para `http://127.0.0.1:8011`. `POST /v1/responder` segue [contratos/responder.v1.schema.json](contratos/responder.v1.schema.json), e `GET /v1/mercado/ocupacoes` e `GET /v1/mercado/faixa` (faixa da RAIS para a tela Salários & Mercado) seguem [contratos/mercado.v1.schema.json](contratos/mercado.v1.schema.json); a API não guarda nada entre pedidos. Os campos `pergunta_pendente` e `salario_informado` da `lembranca` só saem na resposta com `ARTEMIS_LEMBRANCA_ESTENDIDA=1` (padrão: desligada); só ligue depois que o backend aceitar os dois campos, porque ele recusa chave desconhecida. O pedido já aceita os campos sempre. `rag`, `llm` ou `rastreio` em `false` mostram o que subiu desligado. A subida leva uns 20 s, porque carrega o modelo do RAG. Detalhes: [docs/multiagentes.md](docs/multiagentes.md#api-para-o-backend).
 
 ### Baixar os dados da RAIS
