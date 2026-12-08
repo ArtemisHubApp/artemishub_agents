@@ -110,6 +110,45 @@ uv run dvc pull data/processed/rais_stem_2025_brasil.parquet.dvc data/processed/
 
 Para reproduzir as tabelas agregadas de 2025, execute `uv run python -m src.salarios gerar --ano 2025`. Nunca grave credenciais em `.dvc/config` nem as versione.
 
+### Pipelines locais com Airflow 3 (`dag_rais`)
+
+A pasta `pipelines/` isola o ambiente do **Apache Airflow 3.4.0** (Python 3.12, travado contra o constraints file oficial em `pipelines/pyproject.toml` e `pipelines/uv.lock`) para não misturar dependências do plano de dados no ambiente principal dos agentes. A `dag_rais` (`pipelines/dags/dag_rais.py`) é uma DAG fina que chama `src/rais_dataset.py`, `src/rais_brasil.py` e `src/salarios.py`, exercitando o parâmetro `ano`, *dynamic task mapping* por região e `Asset("artemis://rais/agregados")`.
+
+- **Pré-requisitos:** `uv` em macOS ou Linux; no Windows, rode dentro do **WSL2** (o Airflow não suporta Windows nativamente; suporte em Docker fica para issue futura).
+- **Offline e sem DagsHub nesta fase:** a `dag_rais` não baixa microdados (parte de entrada já em disco); os comandos abaixo usam dados sintéticos gerados localmente (sem dados pessoais reais e sem `dvc pull`/`dvc push`), gravando em `data/airflow_local/` (ignorado no Git) sem tocar em `data/agregados/`.
+- **Validação de saída (`validar_saida`):** a tarefa final garante que a tabela agregada não está vazia, contém apenas o `ano` da execução, respeita `n >= N_MINIMO` e possui ao menos uma UF válida.
+
+```bash
+# 1. Instalar o ambiente isolado do Airflow (Python 3.12)
+uv sync --directory pipelines --locked --dev
+
+# 2. Gerar entrada sintética local (6 regiões + tabelas CBO, >= 30 vínculos por recorte)
+PYTHONPATH="$PWD" uv run --directory pipelines python -m pipelines.fixtures_rais
+
+# 3. Inicializar o SQLite local do Airflow e rodar a dag_rais pela CLI
+AIRFLOW_HOME="$PWD/.airflow" \
+AIRFLOW__CORE__DAGS_FOLDER="$PWD/pipelines/dags" \
+AIRFLOW__CORE__LOAD_EXAMPLES=False \
+PYTHONPATH="$PWD" \
+uv run --directory pipelines airflow db migrate
+
+AIRFLOW_HOME="$PWD/.airflow" \
+AIRFLOW__CORE__DAGS_FOLDER="$PWD/pipelines/dags" \
+AIRFLOW__CORE__LOAD_EXAMPLES=False \
+PYTHONPATH="$PWD" \
+uv run --directory pipelines airflow dags test dag_rais
+
+# 4. (Opcional) Abrir a interface web local em http://127.0.0.1:8080
+AIRFLOW_HOME="$PWD/.airflow" \
+AIRFLOW__CORE__DAGS_FOLDER="$PWD/pipelines/dags" \
+AIRFLOW__CORE__LOAD_EXAMPLES=False \
+PYTHONPATH="$PWD" \
+uv run --directory pipelines airflow standalone
+
+# 5. Rodar os testes isolados das DAGs (sem afetar `uv run pytest` da raiz)
+uv run --directory pipelines pytest -q
+```
+
 ### Classificador de intenção
 
 A chave `INTENCAO_LLM` da API escolhe como a pergunta é lida: `desligada` (padrão, só regras), `sombra` (o LLM lê e o rastreio guarda a divergência, mas a resposta segue as regras; cada pedido espera o LLM até 8 s, então não use na demonstração) ou `ligada` (o LLM lê; qualquer falha cai nas regras). Valor desconhecido vale `desligada`. O prompt `artemis/intencao` mora só no Langfuse (label de `LANGFUSE_PROMPT_LABEL`; teste em `staging`, `production` só depois da avaliação), nunca no repo. Contrato, tabela de destinos e avaliação (`avaliacao/intencao/`): [docs/multiagentes.md](docs/multiagentes.md#leitura-da-intenção).

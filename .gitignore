@@ -8,6 +8,10 @@ __pycache__/
 .env
 .DS_Store
 
+# Ambiente local de aprendizado do Airflow (pipelines/)
+.airflow/
+data/airflow_local/
+pipelines/.venv/
 # Modelo salarial: experimentos do MLflow local (gerados, não versionados)
 mlflow.db
 mlruns/

@@ -89,9 +89,9 @@ def carregar_stem(caminho=STEM_CBO):
     return pd.read_csv(caminho, dtype=str).set_index("familia")
 
 
-def nomes_cbo():
-    ocupacoes = pd.read_csv(CBO_OCUPACAO, sep=";", encoding="latin-1", dtype=str)
-    familias = pd.read_csv(CBO_FAMILIA, sep=";", encoding="latin-1", dtype=str)
+def nomes_cbo(ocupacao=CBO_OCUPACAO, familia=CBO_FAMILIA):
+    ocupacoes = pd.read_csv(ocupacao, sep=";", encoding="latin-1", dtype=str)
+    familias = pd.read_csv(familia, sep=";", encoding="latin-1", dtype=str)
     return (dict(zip(ocupacoes["CODIGO"].str.zfill(6), ocupacoes["TITULO"].str.strip(), strict=True)),
             dict(zip(familias["CODIGO"].str.zfill(4), familias["TITULO"].str.strip(), strict=True)))
 
@@ -162,11 +162,18 @@ def tratar_bloco(bloco, stem, ano, regiao, contagem, nomes_ocupacao=None, nomes_
     return saida
 
 
-def construir(arquivo, ano, saida_dir=SAIDA, tamanho_bloco=500_000):
+def construir(
+    arquivo,
+    ano,
+    saida_dir=SAIDA,
+    tamanho_bloco=500_000,
+    cbo_ocupacao=CBO_OCUPACAO,
+    cbo_familia=CBO_FAMILIA,
+):
     arquivo = Path(arquivo)
     regiao = arquivo.stem.replace("RAIS_VINC_PUB_", "").lower()
     stem = carregar_stem()
-    nomes_ocupacao, nomes_familia = nomes_cbo()
+    nomes_ocupacao, nomes_familia = nomes_cbo(cbo_ocupacao, cbo_familia)
     contagem = dict.fromkeys(ETAPAS, 0)
     leitor = pd.read_csv(arquivo, sep=",", encoding="latin-1", dtype=str, usecols=list(COLUNAS),
                          chunksize=tamanho_bloco)
