@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 from typing import Any
 
+import langfuse.langchain
+from langchain_core.callbacks import BaseCallbackHandler
+
 from src.agentes.adapters.memoria import MemoriaEmProcesso
+from src.agentes.adapters.rastreio import LangfuseRastreador
 from src.agentes.chat import AJUDA, DESPEDIDA, conversar, criar_simulador_negociacao
 from src.agentes.domain.modelos import FaixaSalarial, Lembranca
 from src.agentes.domain.negociacao import (
@@ -201,3 +206,61 @@ def test_negociar_com_erro_inesperado_nao_encerra_chat() -> None:
     assert "RuntimeError" in terminal.texto
     assert "detalhe interno sensível" not in terminal.texto
     assert DESPEDIDA in terminal.texto
+
+
+def test_negociar_com_langfuse_passa_callback_e_faz_flush(monkeypatch: Any) -> None:
+    class _ObsFalsa:
+        def update(self, **kwargs: Any) -> None:
+            return None
+
+    class _ClienteFalso:
+        def __init__(self) -> None:
+            self.flushes = 0
+
+        def start_as_current_observation(self, **kwargs: Any) -> Any:
+            return nullcontext(_ObsFalsa())
+
+        def flush(self) -> None:
+            self.flushes += 1
+
+    configs_vistos: list[Any] = []
+
+    class _NegociadorEspiao(_NegociadorChatFalso):
+        def responder(self, contexto: Any, historico: Any, config: Any = None) -> TurnoNegociador:
+            configs_vistos.append(config)
+            return super().responder(contexto, historico, config)
+
+    cb = BaseCallbackHandler()
+    monkeypatch.setattr(langfuse.langchain, "CallbackHandler", lambda: cb)
+    cliente = _ClienteFalso()
+    simular = criar_simulador_negociacao(
+        consulta=ConsultaFake(),
+        negociador=_NegociadorEspiao(),
+        avaliador=_AvaliadorChatFalso(),
+        rastreador=LangfuseRastreador(cliente),
+    )
+    terminal = Terminal("/negociar", "2", "Analista de sistemas", "SP", "", "", "", "", "/encerrar", "/sair")
+
+    conversar(lambda _: ({"resposta_final": "ok", "passos": []}, None), terminal.ler, terminal.escrever,
+              negociar=simular)
+
+    assert cliente.flushes == 1
+    assert configs_vistos and cb in configs_vistos[0]["callbacks"].handlers
+
+
+def test_negociar_exibe_fala_repetida_em_turnos_diferentes() -> None:
+    class _NegociadorRepetitivo:
+        def responder(self, contexto: Any, historico: Any, config: Any = None) -> TurnoNegociador:
+            return TurnoNegociador("Pode repetir sua última fala?", "em_andamento")
+
+    simular = criar_simulador_negociacao(
+        consulta=ConsultaFake(),
+        negociador=_NegociadorRepetitivo(),
+        avaliador=_AvaliadorChatFalso(),
+    )
+    terminal = Terminal("/negociar", "2", "Analista de sistemas", "SP", "", "", "", "", "Oi", "/encerrar", "/sair")
+
+    conversar(lambda _: ({"resposta_final": "ok", "passos": []}, None), terminal.ler, terminal.escrever,
+              negociar=simular)
+
+    assert terminal.texto.count("recrutador> Pode repetir sua última fala?") == 2

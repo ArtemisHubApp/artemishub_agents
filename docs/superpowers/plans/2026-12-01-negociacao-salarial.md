@@ -1,10 +1,10 @@
 # Plano de Implementação: Simulação de Negociação Salarial (RF-09)
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans or superpowers:subagent-driven-development to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans or superpowers:subagent-driven-development to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
-**Goal:** Implementar o agente de simulação de negociação salarial multi-turno com cenários configuráveis, uso da referência salarial da RAIS e feedback acionável em 4 blocos.
+**Goal:** Implementar o agente de simulação de negociação salarial multi-turno com cenários configuráveis, referência salarial Oaxaca-Blinder (`EstimadorDeFaixa`) e feedback acionável em 4 blocos.
 
-**Architecture:** Clean Architecture (`domain` → `application` → `adapters`). O subgrafo LangGraph usa `interrupt` e `MemorySaver` para pausar entre turnos, *Structured Output* para detectar fim natural (`acordo_fechado`, `impasse`, `encerrado_pela_usuaria`) e trava de segurança `max_turnos = 10`. Prompts ficam exclusivamente no Langfuse.
+**Architecture:** Clean Architecture (`domain` → `application` → `adapters`). O subgrafo LangGraph usa `interrupt` e `MemorySaver` para pausar entre turnos, *Structured Output* para detectar fim natural (`acordo_fechado`, `impasse`, `encerrado_pela_usuaria`) e trava de segurança `max_turnos = 10`. Prompts ficam exclusivamente no Langfuse; sem IA/Langfuse, o simulador informa indisponibilidade.
 
 **Tech Stack:** Python 3.12+, LangGraph, langchain-openai (Gemini), Langfuse, pytest, ruff.
 
@@ -12,7 +12,8 @@
 
 ## Global Constraints
 
-- Prompts nunca podem ser colados no código Python; devem vir do Langfuse (`artemis/negociacao-recrutador`, `artemis/negociacao-feedback`), com fallback offline determinístico.
+- Prompts nunca podem ser colados no código Python; devem vir do Langfuse (`artemis/negociacao-recrutador`, `artemis/negociacao-feedback`).
+- Sem LLM ou Langfuse configurados, `/negociar` informa indisponibilidade em vez de simular ou avaliar de forma fictícia.
 - Seguir Clean Architecture: `domain` não importa `langgraph`, `langchain` nem `adapters`.
 - Perfil padrão automático do recrutador no estado: `"realista"`.
 - Teto silencioso no estado: `max_turnos = 10`.
@@ -22,9 +23,9 @@
 
 - Turno 10 ainda `"em_andamento"` força fechamento e roteia para `feedback` sem loop infinito.
 - Comando `/encerrar` digitado pela usuária no `interrupt` encerra imediatamente com status `"encerrado_pela_usuaria"` e gera `feedback`.
-- Ausência de chaves do Langfuse ou LLM não quebra o chat nem os testes (usa adaptadores padrão offline).
-- `referencia_de_dados_salariais` lida corretamente com dados ausentes ou parciais (quando ocupação/UF não tem todas as faixas).
-- Feedback final inclui os 4 blocos exigidos mesmo no fallback offline.
+- Saída vazia, `None`, inválida ou exceção no LLM/chat não fecha acordo falso nem derruba o terminal.
+- Higienização e tags `<fala>` impedem injeção de falantes falsos no histórico e validam UF contra as 27 siglas.
+- `referencia_de_faixa_salarial` extrai `p25`, `p50` e `p75` da saída do `EstimadorDeFaixa` (Oaxaca-Blinder), priorizando `na_jornada.referencia`.
 
 ---
 
@@ -34,18 +35,11 @@
 - Create: `src/agentes/domain/negociacao.py`
 - Test: `tests/agentes/test_negociacao_domain.py`
 
-**Interfaces:**
-- Produces: `CenarioNegociacao`, `PerfilRecrutador`, `StatusNegociacao`, `ReferenciaSalarial`, `ContextoNegociacao`, `MensagemNegociacao`, `TurnoNegociador`, `MAX_TURNOS`, `referencia_de_dados_salariais`, `aplicar_trava_de_turnos`, `eh_comando_encerrar`, `resposta_padrao_recrutador`, `feedback_padrao`.
-
-- [ ] **Step 1: Escrever testes que falham (`tests/agentes/test_negociacao_domain.py`)**
-  - Testar extração de `ReferenciaSalarial` a partir de `DadosSalariais`.
-  - Testar `aplicar_trava_de_turnos` no turno 10 forcando status final e mensagem da diretoria.
-  - Testar `eh_comando_encerrar` para `/encerrar`, `/sair` e falas normais.
-  - Testar `feedback_padrao` contendo os 4 blocos obrigatórios.
-- [ ] **Step 2: Rodar `pytest tests/agentes/test_negociacao_domain.py` e confirmar falha**
-- [ ] **Step 3: Implementar `src/agentes/domain/negociacao.py`**
-- [ ] **Step 4: Rodar `pytest tests/agentes/test_negociacao_domain.py` e confirmar sucesso**
-- [ ] **Step 5: Commit**
+- [x] **Step 1: Escrever testes (`tests/agentes/test_negociacao_domain.py`)**
+- [x] **Step 2: Rodar `pytest` e confirmar falha**
+- [x] **Step 3: Implementar `src/agentes/domain/negociacao.py`** (`referencia_de_faixa_salarial`, `aplicar_trava_de_turnos`, `eh_comando_encerrar`, `SimuladorIndisponivel`)
+- [x] **Step 4: Rodar `pytest` e `ruff` e confirmar sucesso**
+- [x] **Step 5: Commit**
 
 ---
 
@@ -56,56 +50,39 @@
 - Create: `src/agentes/application/negociacao.py`
 - Test: `tests/agentes/test_negociacao_grafo.py`
 
-**Interfaces:**
-- Consumes: `src/agentes/domain/negociacao.py`
-- Produces: `NegociadorLLM`, `AvaliadorNegociacao`, `EstadoNegociacao`, `construir_grafo_negociacao`.
-
-- [ ] **Step 1: Escrever testes que falham (`tests/agentes/test_negociacao_grafo.py`)**
-  - Fluxo com `interrupt` e `Command(resume=...)` até `acordo_fechado`.
-  - Fluxo encerrado com `/encerrar` indo direto ao `feedback`.
-  - Fluxo atingindo `max_turnos = 10` e forçando ida ao `feedback`.
-  - Verificação de que o perfil padrão no estado é `"realista"`.
-- [ ] **Step 2: Rodar `pytest tests/agentes/test_negociacao_grafo.py` e confirmar falha**
-- [ ] **Step 3: Atualizar `src/agentes/application/portas.py` e criar `src/agentes/application/negociacao.py`**
-- [ ] **Step 4: Rodar `pytest tests/agentes/test_negociacao_grafo.py` e confirmar sucesso**
-- [ ] **Step 5: Commit**
+- [x] **Step 1: Escrever testes (`tests/agentes/test_negociacao_grafo.py`)**
+- [x] **Step 2: Rodar `pytest` e confirmar falha**
+- [x] **Step 3: Atualizar `src/agentes/application/portas.py` e criar `src/agentes/application/negociacao.py`**
+- [x] **Step 4: Rodar `pytest` e `ruff` e confirmar sucesso**
+- [x] **Step 5: Commit**
 
 ---
 
-### Task 3: Adaptadores LLM + Langfuse e Fallback
+### Task 3: Adaptadores LLM + Langfuse, Proteção e Higienização
 
 **Files:**
 - Create: `src/agentes/adapters/negociacao_llm.py`
 - Test: `tests/agentes/test_negociacao_llm.py`
 
-**Interfaces:**
-- Consumes: `NegociadorLLM`, `AvaliadorNegociacao`, `PromptLangfuse`, `prompt_template`
-- Produces: `NegociadorPadrao`, `AvaliadorPadrao`, `NegociadorGemini`, `AvaliadorGemini`, `negociacao_de_ambiente`.
-
-- [ ] **Step 1: Escrever testes que falham (`tests/agentes/test_negociacao_llm.py`)**
-  - Testar `NegociadorGemini` com dublê de modelo estruturado e `PromptLangfuse` falso.
-  - Testar fallback automático quando Langfuse ou API falha.
-  - Testar que nenhum texto de prompt está hardcoded no módulo.
-- [ ] **Step 2: Rodar `pytest tests/agentes/test_negociacao_llm.py` e confirmar falha**
-- [ ] **Step 3: Implementar `src/agentes/adapters/negociacao_llm.py`**
-- [ ] **Step 4: Rodar `pytest tests/agentes/test_negociacao_llm.py` e confirmar sucesso**
-- [ ] **Step 5: Commit**
+- [x] **Step 1: Escrever testes (`tests/agentes/test_negociacao_llm.py`) cobrindo Structured Output, saídas inválidas, higienização XML e ausência de chaves**
+- [x] **Step 2: Rodar `pytest` e confirmar falha**
+- [x] **Step 3: Implementar `src/agentes/adapters/negociacao_llm.py`**
+- [x] **Step 4: Rodar `pytest` e `ruff` e confirmar sucesso**
+- [x] **Step 5: Commit**
 
 ---
 
-### Task 4: Integração `/negociar` no Chat
+### Task 4: Integração `/negociar` no Chat com `EstimadorDeFaixa`
 
 **Files:**
 - Modify: `src/agentes/chat.py`
-- Modify: `src/agentes/demo.py`
 - Test: `tests/agentes/test_chat_negociacao.py`
 
-- [ ] **Step 1: Escrever testes que falham (`tests/agentes/test_chat_negociacao.py`)**
-  - Testar `/negociar` no `chat.py` simulando entradas do usuário (cenário, cargo, UF, salário alvo opcional, turnos de fala e recebimento do feedback).
-- [ ] **Step 2: Rodar `pytest tests/agentes/test_chat_negociacao.py` e confirmar falha**
-- [ ] **Step 3: Integrar comando `/negociar` em `chat.py` e `demo.py`**
-- [ ] **Step 4: Rodar toda a suíte `pytest -q` e `ruff check`**
-- [ ] **Step 5: Commit**
+- [x] **Step 1: Escrever testes (`tests/agentes/test_chat_negociacao.py`)**
+- [x] **Step 2: Rodar `pytest` e confirmar falha**
+- [x] **Step 3: Integrar `/negociar` em `chat.py` com `EstimadorDeFaixa` e `try/except`**
+- [x] **Step 4: Rodar suíte completa `pytest -q` e `ruff check .`**
+- [x] **Step 5: Commit**
 
 ---
 
@@ -115,5 +92,5 @@
 - Modify: `README.md`
 - Modify: `docs/multiagentes.md`
 
-- [ ] **Step 1: Atualizar `README.md` e `docs/multiagentes.md` com o subgrafo de negociação, `/negociar` e nomes dos prompts no Langfuse**
-- [ ] **Step 2: Commit**
+- [x] **Step 1: Atualizar `README.md` e `docs/multiagentes.md` com o subgrafo de negociação, `/negociar`, `EstimadorDeFaixa` e nomes dos prompts no Langfuse**
+- [x] **Step 2: Commit**

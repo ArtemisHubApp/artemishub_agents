@@ -18,7 +18,7 @@ from langgraph.types import Command
 from src.agentes.adapters.faixa_modelo import EstimadorModelo
 from src.agentes.adapters.memoria import MemoriaEmProcesso
 from src.agentes.adapters.negociacao_llm import negociacao_de_ambiente
-from src.agentes.adapters.rastreio import AMBIENTES, configurar_ambiente
+from src.agentes.adapters.rastreio import AMBIENTES, LangfuseRastreador, configurar_ambiente, criar_rastreador
 from src.agentes.adapters.salarios_rais import ConsultaRais
 from src.agentes.application.negociacao import construir_grafo_negociacao
 from src.agentes.application.portas import (
@@ -134,6 +134,18 @@ def _buscar_referencia(
     return referencia_de_faixa_salarial(faixa, uf)
 
 
+def _config_negociacao(rastreador: Rastreador | None) -> dict[str, object]:
+    config: dict[str, object] = {
+        "configurable": {"thread_id": f"neg-{uuid.uuid4().hex[:10]}"},
+        "run_name": "simular-negociacao",
+    }
+    if isinstance(rastreador, LangfuseRastreador):
+        from langfuse.langchain import CallbackHandler
+
+        config["callbacks"] = [CallbackHandler()]
+    return config
+
+
 def criar_simulador_negociacao(
     consulta: ConsultaSalarial,
     negociador: NegociadorLLM,
@@ -200,33 +212,39 @@ def criar_simulador_negociacao(
             escrever("Aviso: referência salarial Oaxaca-Blinder indisponível para este recorte; seguindo sem âncora.")
 
         escrever(f"\nIniciando simulação para {cargo} ({uf}). Digite /encerrar a qualquer momento para ir ao feedback.")
-        config = {"configurable": {"thread_id": f"neg-{uuid.uuid4().hex[:10]}"}}
-        estado = grafo.invoke(
-            {
-                "cenario": cenario,
-                "cargo": cargo,
-                "uf": uf,
-                "referencia": referencia,
-                "salario_alvo": salario_alvo,
-            },
-            config=config,
-        )
-        ultima_exibida = ""
-        while "__interrupt__" in estado:
-            fala_recrutador = estado.get("ultima_resposta_recrutador", "")
-            if fala_recrutador and fala_recrutador != ultima_exibida:
-                escrever(f"\nrecrutador> {fala_recrutador}")
-                ultima_exibida = fala_recrutador
-            fala_usuaria = _ler_opcional(ler, PROMPT_NEGOCIACAO)
-            resposta_retomada = fala_usuaria if fala_usuaria is not None else "/encerrar"
-            if not resposta_retomada:
-                continue
-            estado = grafo.invoke(Command(resume=resposta_retomada), config=config)
+        config = _config_negociacao(rastreador)
+        try:
+            estado = grafo.invoke(
+                {
+                    "cenario": cenario,
+                    "cargo": cargo,
+                    "uf": uf,
+                    "referencia": referencia,
+                    "salario_alvo": salario_alvo,
+                },
+                config=config,
+            )
+            ultimo_turno_exibido = 0
+            while "__interrupt__" in estado:
+                fala_recrutador = estado.get("ultima_resposta_recrutador", "")
+                turno_atual = int(estado.get("turnos", 0))
+                if fala_recrutador and turno_atual != ultimo_turno_exibido:
+                    escrever(f"\nrecrutador> {fala_recrutador}")
+                    ultimo_turno_exibido = turno_atual
+                fala_usuaria = _ler_opcional(ler, PROMPT_NEGOCIACAO)
+                resposta_retomada = fala_usuaria if fala_usuaria is not None else "/encerrar"
+                if not resposta_retomada:
+                    continue
+                estado = grafo.invoke(Command(resume=resposta_retomada), config=config)
 
-        fala_final = estado.get("ultima_resposta_recrutador", "")
-        if fala_final and fala_final != ultima_exibida:
-            escrever(f"\nrecrutador> {fala_final}")
-        escrever(f"\n--- Feedback da Simulação ---\n{estado['feedback']}")
+            fala_final = estado.get("ultima_resposta_recrutador", "")
+            turno_final = int(estado.get("turnos", 0))
+            if fala_final and turno_final != ultimo_turno_exibido:
+                escrever(f"\nrecrutador> {fala_final}")
+            escrever(f"\n--- Feedback da Simulação ---\n{estado['feedback']}")
+        finally:
+            if isinstance(rastreador, LangfuseRastreador):
+                rastreador.cliente.flush()
 
     return simular
 
@@ -307,6 +325,7 @@ def main() -> None:
             estimador=EstimadorModelo.de_ambiente(),
             memoria=memoria,
             sessao=sessao,
+            rastreador=criar_rastreador(),
         )
         if par_negociacao
         else None
