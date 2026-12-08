@@ -37,9 +37,21 @@ def test_nao_confunde_horario_com_jornada(pergunta):
     ("8 meses de experiência", 0.67),
     ("sou recém-formada", 0.0),
     ("procuro o primeiro emprego", 0.0),
+    ("sou trainee de TI", 0.0),  # #111
+    ("entrei como trainee", 0.0),
+    ("sou trainee há 8 meses", 0.67),  # o tempo dito vale mais
 ])
 def test_le_a_experiencia_em_anos(pergunta, anos):
     assert extrair_perfil(pergunta).experiencia_anos == anos
+
+# #111: trainee é início de carreira, não cargo
+def test_trainee_nao_vira_termo_nem_cargo_dito():
+    from src.agentes.domain.intencao import cargo_dito
+    from src.agentes.domain.leitura import leitura_das_regras
+
+    pergunta = "sou trainee de analista de sistemas no DF, ganho R$ 3.200. Está justo?"
+    assert "trainee" not in (leitura_das_regras(pergunta).cargo or "")
+    assert not cargo_dito("sou trainee de TI")
 
 
 @pytest.mark.parametrize("pergunta", ["tenho 30 anos", "nasci há 28 anos", "tenho 35 anos e sou engenheira"])

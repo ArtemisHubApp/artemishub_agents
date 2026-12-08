@@ -80,6 +80,8 @@ _EXPERIENCIA = (
                rf"(?:ha|faz)\s+{_NUMERO}\s+{_UNIDADE}"),
 )
 _HA_TEMPO = re.compile(rf"\b(?:ha|faz)\s+{_NUMERO}\s+{_UNIDADE}")  # só o tempo: "como analista" é o cargo
+# trainee é início de carreira (#111): 0 ano, ou o tempo dito ("sou trainee há 8 meses")
+_TRAINEE = re.compile(r"\btrainees?\b")
 _SEM_EXPERIENCIA = re.compile(r"\bsem\s+(?:nenhuma\s+)?experiencia\b|\bnao\s+tenho\s+(?:nenhuma\s+)?experiencia\b"
                               r"|\bprimeiro\s+emprego\b|\brecem[\s-]formad[oa]\b")
 # "não tenho ensino superior", "ainda não tenho 5 anos de experiência", "sem mestrado": o trecho não vale
@@ -154,13 +156,14 @@ def _jornada(texto: str) -> float | None:
 
 
 def _experiencia(texto: str) -> float | None:
-    for padrao in _EXPERIENCIA:
+    padroes = (*_EXPERIENCIA, _HA_TEMPO) if _TRAINEE.search(texto) else _EXPERIENCIA
+    for padrao in padroes:
         achado = next((a for a in padrao.finditer(texto) if not _negado(texto, a.start())), None)
         if achado:
             numero, unidade = achado.group(1), achado.group(2)
             anos = _numero(numero) / (12 if unidade.startswith("mes") else 1)
             return round(anos, 2) if anos <= EXPERIENCIA_MAXIMA else None
-    return 0.0 if _SEM_EXPERIENCIA.search(texto) else None
+    return 0.0 if _SEM_EXPERIENCIA.search(texto) or _TRAINEE.search(texto) else None
 
 
 def _escolaridade(texto: str) -> str | None:

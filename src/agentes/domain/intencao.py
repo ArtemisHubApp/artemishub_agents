@@ -61,7 +61,7 @@ _PALAVRAS_DA_PERGUNTA = {
     "carreira", "carreiras", "area", "profissao", "profissional", "trabalhar", "atuar", "entrar", "ser", "virar",
     "geralmente", "normalmente", "hoje", "hj", "dia", "atualmente", "agora", "essa", "esse", "isso", "nessa",
     "nesse", "ganhar", "paga", "pagam", "vale", "pena", "mercado", "brasil", "quando", "comeco", "inicio",
-    "iniciante", "junior", "pleno", "senior", "tem", "ter", "tenho", "anos", "ano",
+    "iniciante", "junior", "pleno", "senior", "trainee", "trainees", "tem", "ter", "tenho", "anos", "ano",
     "deveria", "devia", "devo", "deve", "sera", "medio", "salarial", "normal", "pouco", "pessoa", "promovida",
     "promovido", "saber", "posso", "funciona", "estou", "jovem", "muito", "mal", "nova", "negra", "colega", "mais",
     "mae", "vaga", "nao",
