@@ -528,3 +528,30 @@ def test_aquecimento_registra_so_o_tipo_do_erro(monkeypatch, caplog):
         _montar_com_classificador(monkeypatch, "ligada", ClassificadorQueFalha())
     assert "TimeoutError" in caplog.text
     assert "texto-secreto-da-excecao" not in caplog.text and "oi" not in [r.getMessage() for r in caplog.records]
+
+
+# --- #112: o /health diz se o modelo de faixa salarial carregou ---
+
+@pytest.mark.parametrize("estimador, esperado", [(object(), True), (None, False)])
+def test_saude_mostra_se_o_modelo_de_faixa_carregou(monkeypatch, estimador, esperado):
+    from src.agentes.adapters import api
+
+    capturado = {}
+    monkeypatch.setattr(api, "carregar_ambiente", lambda: None)
+    monkeypatch.setattr(api, "criar_rastreador", lambda aceitos: RastreadorNulo())
+    monkeypatch.setattr(api, "redator_de_ambiente", lambda **_: RedatorFake())
+    monkeypatch.setattr(api.BuscadorArtemisRag, "de_ambiente", classmethod(
+        lambda cls: type("B", (), {"parcial": False, "buscar": lambda self, tema, k: []})()))
+    monkeypatch.setattr(api, "ConsultaRais", ConsultaFake)
+    monkeypatch.setattr(api, "analista_de_ambiente", lambda **_: None)
+    monkeypatch.setattr(api.EstimadorModelo, "de_ambiente", classmethod(lambda cls: estimador))
+    monkeypatch.setattr(api, "criar_app", lambda *a, **k: capturado.update(k))
+    monkeypatch.setenv("ARTEMIS_AGENTS_TOKEN", "t" * 20)
+    api.montar_app()
+    assert capturado["saude"]["modelo_faixa"] is esperado
+
+
+def test_health_devolve_o_campo_do_modelo():
+    saude = {**SAUDE, "modelo_faixa": False}
+    cliente = TestClient(criar_app(lambda *a, **k: None, "t" * 20, saude=saude))
+    assert cliente.get("/health").json() == {"status": "ok", **saude}
