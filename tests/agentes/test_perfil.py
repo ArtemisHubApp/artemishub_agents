@@ -44,6 +44,15 @@ def test_nao_confunde_horario_com_jornada(pergunta):
 def test_le_a_experiencia_em_anos(pergunta, anos):
     assert extrair_perfil(pergunta).experiencia_anos == anos
 
+# #111: trainee é início de carreira, não cargo
+def test_trainee_nao_vira_termo_nem_cargo_dito():
+    from src.agentes.domain.intencao import cargo_dito
+    from src.agentes.domain.leitura import leitura_das_regras
+
+    pergunta = "sou trainee de analista de sistemas no DF, ganho R$ 3.200. Está justo?"
+    assert "trainee" not in (leitura_das_regras(pergunta).cargo or "")
+    assert not cargo_dito("sou trainee de TI")
+
 
 @pytest.mark.parametrize("pergunta", ["tenho 30 anos", "nasci há 28 anos", "tenho 35 anos e sou engenheira"])
 def test_idade_nunca_vira_experiencia(pergunta):
@@ -141,13 +150,3 @@ def test_faltando_para_faixa():
 def test_perfil_invalido_nao_existe(campos):
     with pytest.raises(ValueError):
         PerfilInformado(**campos)
-
-
-# #111: trainee é início de carreira, não cargo
-def test_trainee_nao_vira_termo_nem_cargo_dito():
-    from src.agentes.domain.intencao import cargo_dito
-    from src.agentes.domain.leitura import leitura_das_regras
-
-    pergunta = "sou trainee de analista de sistemas no DF, ganho R$ 3.200. Está justo?"
-    assert "trainee" not in (leitura_das_regras(pergunta).cargo or "")
-    assert not cargo_dito("sou trainee de TI")
