@@ -15,6 +15,7 @@ from collections.abc import Callable
 
 from langgraph.types import Command
 
+from src.agentes.adapters.faixa_modelo import EstimadorModelo
 from src.agentes.adapters.memoria import MemoriaEmProcesso
 from src.agentes.adapters.negociacao_llm import negociacao_de_ambiente
 from src.agentes.adapters.rastreio import AMBIENTES, configurar_ambiente
@@ -23,6 +24,7 @@ from src.agentes.application.negociacao import construir_grafo_negociacao
 from src.agentes.application.portas import (
     AvaliadorNegociacao,
     ConsultaSalarial,
+    EstimadorDeFaixa,
     MemoriaDaConversa,
     NegociadorLLM,
     Rastreador,
@@ -33,7 +35,16 @@ from src.agentes.domain.negociacao import (
     CenarioNegociacao,
     ReferenciaSalarial,
     SimuladorIndisponivel,
-    referencia_de_dados_salariais,
+    referencia_de_faixa_salarial,
+)
+from src.agentes.domain.perfil import (
+    ESCOLARIDADES,
+    EXPERIENCIA_MAXIMA,
+    HORAS_MAXIMAS,
+    HORAS_MINIMAS,
+    ROTULO_ESCOLARIDADE,
+    PerfilInformado,
+    extrair_perfil,
 )
 
 BOAS_VINDAS = (
@@ -72,23 +83,62 @@ def _parse_salario(texto: str) -> float | None:
         return None
 
 
+def _parse_escolaridade(texto: str, padrao: str | None) -> str | None:
+    limpo = texto.strip()
+    if not limpo:
+        return padrao
+    if limpo in ESCOLARIDADES:
+        return limpo
+    return extrair_perfil(limpo).escolaridade or padrao
+
+
+def _parse_numero_faixa(texto: str, padrao: float | None, minimo: float, maximo: float) -> float | None:
+    limpo = texto.strip().replace(",", ".")
+    if not limpo:
+        return padrao
+    try:
+        valor = float(limpo)
+        return valor if minimo <= valor <= maximo else padrao
+    except ValueError:
+        return None
+
+
+def _parse_experiencia(texto: str, padrao: float | None) -> float | None:
+    direto = _parse_numero_faixa(texto, padrao, 0.0, EXPERIENCIA_MAXIMA)
+    if direto is not None or not texto.strip():
+        return direto
+    return extrair_perfil(texto).experiencia_anos or padrao
+
+
+def _parse_jornada(texto: str, padrao: float | None) -> float | None:
+    direto = _parse_numero_faixa(texto, padrao, HORAS_MINIMAS, HORAS_MAXIMAS)
+    if direto is not None or not texto.strip():
+        return direto
+    return extrair_perfil(texto).horas_semanais or padrao
+
+
 def _buscar_referencia(
     consulta: ConsultaSalarial,
+    estimador: EstimadorDeFaixa | None,
     cargo: str,
     uf: str,
+    perfil: PerfilInformado,
     salario_alvo: float | None,
 ) -> ReferenciaSalarial | None:
-    achadas = consulta.buscar_ocupacao(cargo)
-    if not achadas:
+    if estimador is None or perfil.escolaridade is None or perfil.experiencia_anos is None:
         return None
-    dados = consulta.consultar(achadas[0]["cbo_familia"], uf, salario_alvo)
-    return referencia_de_dados_salariais(dados)
+    achadas = consulta.buscar_ocupacao(cargo.lower())
+    if not achadas or not achadas[0].get("cbo"):
+        return None
+    faixa = estimador.estimar(achadas[0]["cbo"], uf, perfil, salario_alvo)
+    return referencia_de_faixa_salarial(faixa, uf)
 
 
 def criar_simulador_negociacao(
     consulta: ConsultaSalarial,
     negociador: NegociadorLLM,
     avaliador: AvaliadorNegociacao,
+    estimador: EstimadorDeFaixa | None = None,
     memoria: MemoriaDaConversa | None = None,
     sessao: str | None = None,
     rastreador: Rastreador | None = None,
@@ -100,6 +150,9 @@ def criar_simulador_negociacao(
         lembranca = memoria.recuperar(sessao) if memoria and sessao else None
         cargo_padrao = (lembranca.ocupacao or lembranca.cbo_familia_nome) if lembranca else None
         uf_padrao = lembranca.uf if lembranca and lembranca.uf else "SP"
+        esc_padrao = lembranca.escolaridade if lembranca else None
+        exp_padrao = lembranca.experiencia_anos if lembranca else None
+        horas_padrao = lembranca.horas_semanais if lembranca else None
 
         escrever("\n--- Simulação de Negociação Salarial ---")
         escrever("Cenários: [1] Pedido de aumento/promoção  [2] Entrevista/proposta de nova vaga")
@@ -119,11 +172,32 @@ def criar_simulador_negociacao(
             return
         uf = (uf_in or uf_padrao).upper()
 
+        dica_esc = f" [{ROTULO_ESCOLARIDADE.get(esc_padrao, esc_padrao)}]" if esc_padrao else ""
+        esc_in = _ler_opcional(ler, f"Escolaridade (ex: ensino médio, superior completo, mestrado){dica_esc}: ")
+        if esc_in is None:
+            return
+        escolaridade = _parse_escolaridade(esc_in, esc_padrao)
+
+        dica_exp = f" [{exp_padrao:g}]" if exp_padrao is not None else ""
+        exp_in = _ler_opcional(ler, f"Anos de experiência{dica_exp}: ")
+        if exp_in is None:
+            return
+        experiencia = _parse_experiencia(exp_in, exp_padrao)
+
+        dica_horas = f" [{horas_padrao:g}]" if horas_padrao is not None else " (opcional, padrão 40h)"
+        horas_in = _ler_opcional(ler, f"Horas semanais{dica_horas}: ")
+        if horas_in is None:
+            return
+        horas = _parse_jornada(horas_in, horas_padrao)
+
         alvo_in = _ler_opcional(ler, "Salário alvo em R$ (opcional, Enter para pular): ")
         if alvo_in is None:
             return
         salario_alvo = _parse_salario(alvo_in)
-        referencia = _buscar_referencia(consulta, cargo, uf, salario_alvo)
+        perfil = PerfilInformado(horas_semanais=horas, experiencia_anos=experiencia, escolaridade=escolaridade)
+        referencia = _buscar_referencia(consulta, estimador, cargo, uf, perfil, salario_alvo)
+        if referencia is None:
+            escrever("Aviso: referência salarial Oaxaca-Blinder indisponível para este recorte; seguindo sem âncora.")
 
         escrever(f"\nIniciando simulação para {cargo} ({uf}). Digite /encerrar a qualquer momento para ir ao feedback.")
         config = {"configurable": {"thread_id": f"neg-{uuid.uuid4().hex[:10]}"}}
@@ -230,6 +304,7 @@ def main() -> None:
             consulta=ConsultaRais(),
             negociador=par_negociacao[0],
             avaliador=par_negociacao[1],
+            estimador=EstimadorModelo.de_ambiente(),
             memoria=memoria,
             sessao=sessao,
         )

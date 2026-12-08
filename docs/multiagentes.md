@@ -325,7 +325,7 @@ O texto dos prompts de LLM não fica no repositório, que é público: mora só 
 
 Implementada como subgrafo LangGraph dedicado (`src/agentes/application/negociacao.py`) acessível pelo comando `/negociar` no `chat.py`:
 
-- **Cenários configuráveis:** `aumento_promocao` e `nova_vaga`, com cargo, UF, referência salarial da RAIS (`piso`, `mediana`, `teto`) e salário alvo opcional.
+- **Cenários configuráveis:** `aumento_promocao` e `nova_vaga`, com cargo, UF, perfil profissional (escolaridade, experiência e jornada opcional), salário alvo opcional e referência salarial Oaxaca-Blinder via `EstimadorDeFaixa` (`piso`, `mediana`, `teto`, sem dependência de sexo).
 - **Perfis de recrutador:** `colaborativo`, `realista` (padrão automático no estado) e `rigido`.
 - **Controle de turnos:** usa `interrupt` + `MemorySaver`, saída estruturada (`resposta_recrutador` e `status_negociacao`) e trava silenciosa de `max_turnos = 10` antes de rotear para o nó de feedback em 4 blocos.
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
-from src.agentes.domain.modelos import DadosSalariais
+from src.agentes.domain.modelos import FaixaSalarial
 
 CenarioNegociacao = Literal["aumento_promocao", "nova_vaga"]
 PerfilRecrutador = Literal["colaborativo", "realista", "rigido"]
@@ -35,7 +35,7 @@ class SimuladorIndisponivel(RuntimeError):
 
 @dataclass(frozen=True)
 class ReferenciaSalarial:
-    """Faixa salarial de mercado (piso=p25, mediana=p50, teto=p75) usada como âncora da simulação."""
+    """Faixa salarial de referência (Oaxaca-Blinder: piso=p25, mediana=p50, teto=p75) para a simulação."""
 
     piso: float
     mediana: float
@@ -72,24 +72,28 @@ class TurnoNegociador:
     status_negociacao: StatusNegociacao
 
 
-def referencia_de_dados_salariais(dados: DadosSalariais | None) -> ReferenciaSalarial | None:
-    """Extrai piso, mediana e teto a partir do retorno de `ConsultaSalarial.consultar`.
+def referencia_de_faixa_salarial(faixa: FaixaSalarial | None, uf: str) -> ReferenciaSalarial | None:
+    """Extrai piso, mediana e teto da faixa de referência Oaxaca-Blinder (`EstimadorDeFaixa`).
 
-    Usa a maior mediana entre os recortes disponíveis para não ancorar a usuária para baixo
-    quando há desigualdade salarial bruta na ocupação.
+    Prioriza a faixa ajustada para a jornada informada (`na_jornada.referencia`) e, na ausência
+    dela, usa a base padrão de 40 h (`referencia`). Nunca depende do sexo da usuária.
     """
-    if not dados or not dados.get("suficiente"):
+    if not faixa:
         return None
-    por_sexo = dados.get("por_sexo") or {}
-    recortes = [v for v in por_sexo.values() if isinstance(v, dict) and "p50" in v]
-    if not recortes:
+    na_jornada = faixa.get("na_jornada") or {}
+    bloco = na_jornada.get("referencia") or faixa.get("referencia")
+    if not isinstance(bloco, dict) or not {"p25", "p50", "p75"} <= bloco.keys():
         return None
-    piso = min(float(r["p25"]) for r in recortes)
-    mediana = max(float(r["p50"]) for r in recortes)
-    teto = max(float(r["p75"]) for r in recortes)
-    uf = str(dados.get("uf_usada") or dados.get("uf_pedida") or "BR")
-    fonte = str(dados.get("fonte") or "RAIS")
-    return ReferenciaSalarial(piso=piso, mediana=mediana, teto=teto, fonte=fonte, uf=uf)
+    fonte_base = str(faixa.get("fonte") or "RAIS")
+    mes = faixa.get("mes_referencia")
+    fonte = f"{fonte_base} (Oaxaca-Blinder, ref. {mes})" if mes else f"{fonte_base} (Oaxaca-Blinder)"
+    return ReferenciaSalarial(
+        piso=float(bloco["p25"]),
+        mediana=float(bloco["p50"]),
+        teto=float(bloco["p75"]),
+        fonte=fonte,
+        uf=uf,
+    )
 
 
 def eh_comando_encerrar(texto: str) -> bool:
