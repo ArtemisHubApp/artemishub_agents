@@ -305,8 +305,9 @@ def montar_app() -> FastAPI:
     if classificador is not None:
         _aquecer_classificador(classificador)
     consulta = ConsultaRais()
+    estimador = EstimadorModelo.de_ambiente()  # None sem o pacote do modelo: respostas só com a RAIS
     grafo = construir_grafo(buscador, consulta, redator, rastreador, classificador=classificador, modo=modo,
-                            estimador=EstimadorModelo.de_ambiente())
+                            estimador=estimador)
     usa_llm = not isinstance(redator, RedatorPadrao)
     contexto = {
         "interface": "api",
@@ -317,7 +318,8 @@ def montar_app() -> FastAPI:
         "intencao_modo": modo,
     }
     rastreio = isinstance(rastreador, LangfuseRastreador)
-    saude = {"rag": _rag_responde(buscador), "llm": usa_llm, "rastreio": rastreio}
+    saude = {"rag": _rag_responde(buscador), "llm": usa_llm, "rastreio": rastreio,
+             "modelo_faixa": estimador is not None}
     analista = analista_de_ambiente(timeout=LLM_LIMITE_S)
     # só ligar depois que o backend aceitar `pergunta_pendente` e `salario_informado` na lembrança
     ligada = os.getenv("ARTEMIS_LEMBRANCA_ESTENDIDA", "").strip().lower()

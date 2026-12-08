@@ -86,10 +86,10 @@ Desligada por padrão. Com `LLM_RESERVA_API_KEY`, `LLM_RESERVA_BASE_URL` e `LLM_
 
 ```bash
 uv run uvicorn src.agentes.adapters.api:app --port 8011
-curl http://127.0.0.1:8011/health     # {"status":"ok","rag":true,"llm":true,"rastreio":true}
+curl http://127.0.0.1:8011/health     # {"status":"ok","rag":true,"llm":true,"rastreio":true,"modelo_faixa":true}
 ```
 
-Precisa de `ARTEMIS_AGENTS_TOKEN` (16 caracteres ou mais), o mesmo do backend. No `.env` do backend, aponte `ARTEMIS_AGENTS_URL` para `http://127.0.0.1:8011`. `POST /v1/responder` segue [contratos/responder.v1.schema.json](contratos/responder.v1.schema.json), e `GET /v1/mercado/ocupacoes` e `GET /v1/mercado/faixa` (faixa da RAIS para a tela Salários & Mercado) seguem [contratos/mercado.v1.schema.json](contratos/mercado.v1.schema.json); a API não guarda nada entre pedidos. Os campos `pergunta_pendente` e `salario_informado` da `lembranca` só saem na resposta com `ARTEMIS_LEMBRANCA_ESTENDIDA=1` (padrão: desligada); só ligue depois que o backend aceitar os dois campos, porque ele recusa chave desconhecida. O pedido já aceita os campos sempre. `rag`, `llm` ou `rastreio` em `false` mostram o que subiu desligado. A subida leva uns 20 s, porque carrega o modelo do RAG. Detalhes: [docs/multiagentes.md](docs/multiagentes.md#api-para-o-backend).
+Precisa de `ARTEMIS_AGENTS_TOKEN` (16 caracteres ou mais), o mesmo do backend. No `.env` do backend, aponte `ARTEMIS_AGENTS_URL` para `http://127.0.0.1:8011`. `POST /v1/responder` segue [contratos/responder.v1.schema.json](contratos/responder.v1.schema.json), e `GET /v1/mercado/ocupacoes` e `GET /v1/mercado/faixa` (faixa da RAIS para a tela Salários & Mercado) seguem [contratos/mercado.v1.schema.json](contratos/mercado.v1.schema.json); a API não guarda nada entre pedidos. Os campos `pergunta_pendente` e `salario_informado` da `lembranca` só saem na resposta com `ARTEMIS_LEMBRANCA_ESTENDIDA=1` (padrão: desligada); só ligue depois que o backend aceitar os dois campos, porque ele recusa chave desconhecida. O pedido já aceita os campos sempre. `rag`, `llm`, `rastreio` ou `modelo_faixa` em `false` mostram o que subiu desligado (`modelo_faixa` falso: sem a pasta `models/faixa_salarial_<ano>/` ou com um pacote de versão anterior, e as respostas saem só com a RAIS). A subida leva uns 20 s, porque carrega o modelo do RAG. Detalhes: [docs/multiagentes.md](docs/multiagentes.md#api-para-o-backend).
 
 ### Baixar os dados da RAIS
 
