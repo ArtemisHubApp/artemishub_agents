@@ -1,9 +1,11 @@
+import hashlib
 import json
 import os
+import shutil
 import subprocess
-import sys
 from pathlib import Path
 
+import pandas as pd
 import pytest
 from airflow.dag_processing.dagbag import DagBag
 from airflow.sdk import Asset
@@ -21,6 +23,14 @@ def _carregar_dag_rais():
     assert dagbag.import_errors == {}
     assert "dag_rais" in dagbag.dags
     return dagbag.dags["dag_rais"]
+
+
+def _snapshot_pasta(pasta: Path) -> dict[str, str]:
+    return {
+        str(arq.relative_to(pasta)): hashlib.sha256(arq.read_bytes()).hexdigest()
+        for arq in sorted(pasta.rglob("*"))
+        if arq.is_file()
+    }
 
 
 def test_gerar_entrada_sintetica_cria_seis_regioes_e_cbo_com_minimo_30_por_recorte(tmp_path):
@@ -117,12 +127,13 @@ def test_dag_rais_executa_ponta_a_ponta_com_ano_parametrizado_e_n_minimo_30(tmp_
     saida = tmp_path / "saida"
     gerar_entrada_sintetica(entrada)
 
-    tabela_git = REPO_ROOT / "data" / "agregados" / "salarios_rais_2025.csv"
-    conteudo_git_antes = tabela_git.read_bytes()
+    pasta_agregados_git = REPO_ROOT / "data" / "agregados"
+    agregados_antes = _snapshot_pasta(pasta_agregados_git)
 
     airflow_home = tmp_path / "airflow_home"
     airflow_home.mkdir()
-    airflow_bin = Path(sys.executable).parent / "airflow"
+    airflow_bin = shutil.which("airflow")
+    assert airflow_bin is not None, "Binário 'airflow' não encontrado no PATH"
     env = {
         **os.environ,
         "AIRFLOW_HOME": str(airflow_home),
@@ -132,12 +143,12 @@ def test_dag_rais_executa_ponta_a_ponta_com_ano_parametrizado_e_n_minimo_30(tmp_
         "PYTHONPATH": str(REPO_ROOT),
     }
 
-    migrate = subprocess.run([str(airflow_bin), "db", "migrate"], env=env, capture_output=True, text=True)
+    migrate = subprocess.run([airflow_bin, "db", "migrate"], env=env, capture_output=True, text=True)
     assert migrate.returncode == 0, migrate.stderr + migrate.stdout
 
     conf = json.dumps({"ano": 2024, "entrada_dir": str(entrada), "saida_dir": str(saida)})
     execucao = subprocess.run(
-        [str(airflow_bin), "dags", "test", "dag_rais", "--conf", conf],
+        [airflow_bin, "dags", "test", "dag_rais", "--conf", conf],
         env=env,
         capture_output=True,
         text=True,
@@ -146,8 +157,11 @@ def test_dag_rais_executa_ponta_a_ponta_com_ano_parametrizado_e_n_minimo_30(tmp_
 
     processed = saida / "processed"
     for regiao in REGIOES:
-        assert (processed / f"rais_stem_2024_{regiao}.parquet").exists()
+        parquet_regiao = processed / f"rais_stem_2024_{regiao}.parquet"
+        assert parquet_regiao.exists()
         assert (processed / f"rais_stem_2024_{regiao}.json").exists()
+        # Garante que os registros sintéticos passaram por tratar_bloco() e chegaram ao parquet
+        assert len(pd.read_parquet(parquet_regiao)) >= 2 * N_MINIMO
     assert (processed / "rais_stem_2024_brasil.parquet").exists()
     assert (processed / "rais_stem_2024_brasil.json").exists()
 
@@ -160,4 +174,4 @@ def test_dag_rais_executa_ponta_a_ponta_com_ano_parametrizado_e_n_minimo_30(tmp_
     assert (tabela["ano"] == 2024).all()
     assert (tabela["n"] >= N_MINIMO).all()
     assert consultar("2124", "DF", tabela=tabela, ano=2024)["suficiente"] is True
-    assert tabela_git.read_bytes() == conteudo_git_antes
+    assert _snapshot_pasta(pasta_agregados_git) == agregados_antes

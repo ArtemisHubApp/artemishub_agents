@@ -16,7 +16,7 @@ from airflow.sdk import Asset, Param, dag, task
 
 from src.rais_brasil import REGIOES, juntar
 from src.rais_dataset import CBO_FAMILIA, CBO_OCUPACAO, construir
-from src.salarios import carregar_tabela, consultar, gerar
+from src.salarios import N_MINIMO, carregar_tabela, gerar
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 ASSET_RAIS_AGREGADOS = Asset("artemis://rais/agregados")
@@ -27,6 +27,12 @@ CBO_FAMILIA_NOME = CBO_FAMILIA.name
 def _resolver_caminho(caminho: str) -> Path:
     alvo = Path(caminho)
     return alvo if alvo.is_absolute() else REPO_ROOT / alvo
+
+
+def _exigir_params(params: dict[str, Any] | None) -> dict[str, Any]:
+    if params is None:
+        raise ValueError("Parâmetros da DAG ausentes.")
+    return params
 
 
 def descobrir_regioes(entrada_dir: str) -> list[str]:
@@ -76,12 +82,12 @@ def descobrir_regioes(entrada_dir: str) -> list[str]:
 def dag_rais() -> None:
     @task
     def listar_regioes(params: dict[str, Any] | None = None) -> list[str]:
-        parametros = params or {}
+        parametros = _exigir_params(params)
         return descobrir_regioes(str(parametros["entrada_dir"]))
 
     @task
     def processar_regiao(regiao: str, params: dict[str, Any] | None = None) -> str:
-        parametros = params or {}
+        parametros = _exigir_params(params)
         ano = int(parametros["ano"])
         entrada = _resolver_caminho(str(parametros["entrada_dir"]))
         processed = _resolver_caminho(str(parametros["saida_dir"])) / "processed"
@@ -101,7 +107,7 @@ def dag_rais() -> None:
             raise ValueError(
                 f"Esperadas {len(REGIOES)} regiões processadas, recebidas {len(arquivos_regiao)}."
             )
-        parametros = params or {}
+        parametros = _exigir_params(params)
         ano = int(parametros["ano"])
         processed = _resolver_caminho(str(parametros["saida_dir"])) / "processed"
         destino, _ = juntar(ano, pasta=processed, regioes=REGIOES)
@@ -109,7 +115,7 @@ def dag_rais() -> None:
 
     @task
     def gerar_agregados(parquet_brasil: str, params: dict[str, Any] | None = None) -> str:
-        parametros = params or {}
+        parametros = _exigir_params(params)
         ano = int(parametros["ano"])
         agregados = _resolver_caminho(str(parametros["saida_dir"])) / "agregados"
         caminho_tabela, _, _ = gerar(ano, parquet=Path(parquet_brasil), destino=agregados)
@@ -117,19 +123,23 @@ def dag_rais() -> None:
 
     @task(outlets=[ASSET_RAIS_AGREGADOS])
     def validar_saida(caminho_tabela: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
-        parametros = params or {}
+        parametros = _exigir_params(params)
         ano = int(parametros["ano"])
         tabela = carregar_tabela(ano, caminho=Path(caminho_tabela))
         if tabela.empty:
             raise ValueError(f"Tabela agregada vazia: {caminho_tabela}")
-        consulta = consultar("2124", "DF", tabela=tabela, ano=ano)
-        if not consulta["suficiente"]:
-            raise ValueError(f"Consulta salarial sem recorte suficiente em {caminho_tabela}")
+        if not (tabela["ano"] == ano).all():
+            raise ValueError(f"Tabela contém ano diferente de {ano}: {caminho_tabela}")
+        if not (tabela["n"] >= N_MINIMO).all():
+            raise ValueError(f"Tabela viola sigilo mínimo (n < {N_MINIMO}): {caminho_tabela}")
+        ufs = int(tabela["uf"].nunique())
+        if ufs < 1:
+            raise ValueError(f"Tabela sem UFs válidas: {caminho_tabela}")
         return {
             "ano": ano,
             "linhas": len(tabela),
+            "ufs": ufs,
             "arquivo": caminho_tabela,
-            "uf_usada": consulta["uf_usada"],
         }
 
     regioes = listar_regioes()
