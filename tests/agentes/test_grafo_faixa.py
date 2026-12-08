@@ -159,3 +159,53 @@ def test_prompt_da_analise_marca_os_detalhes():
     linhas = _linhas_da_faixa(FAIXA)
     assert "homens brancos" not in linhas[0]
     assert all("só se ela pedir" in linha for linha in linhas if "homens brancos" in linha or "mercado" in linha)
+
+
+# #110: mensagem só com dado do perfil, sem cargo, continua a conversa em vez de trocar a ocupação
+EDIFICACOES = {"cbo": "312320", "cbo_nome": "Técnico em edificações", "cbo_familia": "3123",
+               "cbo_familia_nome": "Técnicos em construção civil (edificações)"}
+
+
+class ConsultaQueAchaQualquerCoisa(ConsultaFake):
+    """Como a busca aproximada da CBO real: qualquer palavra que não é analista cai numa ocupação qualquer."""
+
+    def buscar_ocupacao(self, termo):
+        return super().buscar_ocupacao(termo) or [EDIFICACOES]
+
+    def buscar_ocupacao_por_grupos(self, grupos):
+        return super().buscar_ocupacao_por_grupos(grupos) or ([EDIFICACOES] if grupos else [])
+
+
+def _conversa(*perguntas):
+    estimador, consulta = EstimadorFake(), ConsultaQueAchaQualquerCoisa()
+    grafo = construir_grafo(BuscadorFake(), consulta, RedatorFake(), memoria=MemoriaEmProcesso(), estimador=estimador)
+    estados = [responder(grafo, pergunta, sessao="s1") for pergunta in perguntas]
+    return estados[-1], estimador, consulta
+
+
+@pytest.mark.parametrize("continuacao", [
+    "são 30 horas semanais, não 40",
+    "na verdade são 30 horas semanais",
+    "trabalho 30 horas por semana",
+])
+def test_so_a_jornada_depois_da_pergunta_completa_mantem_ocupacao_e_perfil(continuacao):
+    estado, estimador, _ = _conversa(COMPLETA, continuacao)
+    assert estimador.chamadas[-1] == ("212405", "DF", PerfilInformado(30.0, 4.0, "mestrado"), None)
+    assert estado["parametros"].cbo_familia == "2124" and estado["validacao"].aprovado
+
+
+def test_so_a_escolaridade_depois_completa_o_perfil_lembrado():
+    _, estimador, _ = _conversa("Quanto ganha uma analista de sistemas no DF? Tenho 4 anos de experiência.",
+                                "tenho mestrado")
+    assert estimador.chamadas[-1] == ("212405", "DF", PerfilInformado(None, 4.0, "mestrado"), None)
+
+
+def test_ocupacao_nova_citada_junto_com_o_perfil_ainda_troca():
+    _, _, consulta = _conversa(COMPLETA, "com mestrado, quanto ganha um técnico em edificações?")
+    assert consulta.consultas[-1][0] == "3123"
+
+
+def test_so_o_perfil_sem_conversa_anterior_nao_busca_ocupacao():
+    estado, estimador, consulta = _conversa("são 30 horas semanais, não 40")
+    assert consulta.consultas == [] and estimador.chamadas == []
+    assert estado["intencao"].fora_de_escopo

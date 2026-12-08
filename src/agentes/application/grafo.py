@@ -52,7 +52,7 @@ from src.agentes.domain.modelos import (
     PedidoDeRascunho,
     Validacao,
 )
-from src.agentes.domain.perfil import PerfilInformado, extrair_perfil, faltando_para_faixa
+from src.agentes.domain.perfil import PerfilInformado, extrair_perfil, faltando_para_faixa, sem_perfil
 from src.agentes.domain.resposta import (
     MSG_FORA_DE_ESCOPO,
     formatar_abstencao,
@@ -181,19 +181,28 @@ def construir_grafo(
         lembranca = _lembranca(estado)
         intencao = Intencao(salario="salario" in leitura.assuntos, direitos="direitos" in leitura.assuntos)
         uf, termo = leitura.uf, leitura.cargo or ""
-        # nas regras, os grupos saem da pergunta (como sempre); no LLM, do cargo que ele leu
-        grupos_ocupacao = grupos_de_ocupacao(pergunta if leitura.origem == "regras" else termo)
+        # nas regras, os grupos saem da pergunta sem jornada e experiência (como o termo da leitura); no LLM, do
+        # cargo que ele leu
+        grupos_ocupacao = grupos_de_ocupacao(sem_perfil(pergunta) if leitura.origem == "regras" else termo)
+        # jornada, experiência e escolaridade: sempre por regras, com a mesma regra de lembrança do salário (#54)
+        dito_agora = extrair_perfil(pergunta)
+        # "são 30 horas semanais": só dado do perfil, sem cargo, continua a conversa de salário (#110)
+        so_perfil = (lembranca is not None and lembranca.salario and not dito_agora.vazio
+                     and not cargo_dito(pergunta))
         achadas = []
         if termo and (intencao.salario or lembranca):
             # conferência na CBO: cargo que não bate com nada não vira ocupação
             achadas = (consulta.buscar_ocupacao_por_grupos(grupos_ocupacao) if grupos_ocupacao
                        else consulta.buscar_ocupacao(termo))
+        if so_perfil and achadas and not nome_cobre(achadas[0]["cbo_nome"], grupos_ocupacao):
+            # a busca aproximada acha ocupação para qualquer palavra solta ("verdade"): só troca se o nome cobre todas
+            achadas = []
         herdados: list[str] = []
         if compara_pagamento(pergunta) and not intencao.salario:
             achadas = _ocupacoes_citadas(pergunta)
             intencao = Intencao(bool(achadas), True)  # a lei sempre; os números só com ocupação reconhecida
         # "e no DF?": sem tema próprio, mas com lugar ou ocupação, continua o assunto da pergunta anterior
-        if intencao.fora_de_escopo and lembranca and (uf or achadas):
+        if intencao.fora_de_escopo and lembranca and (uf or achadas or so_perfil):
             intencao = Intencao(lembranca.salario, lembranca.direitos)
             herdados.append("intenção")
         familia, nome, ocupacao, cbo = None, None, None, None
@@ -219,8 +228,6 @@ def construir_grafo(
         herda_salario = lembranca is not None and not cargo_novo_nao_achado
         if salario is None and herda_salario and (lembranca.pergunta_pendente or mesma_ocupacao):
             salario = lembranca.salario_informado
-        # jornada, experiência e escolaridade: sempre por regras, com a mesma regra de lembrança do salário (#54)
-        dito_agora = extrair_perfil(pergunta)
         perfil_a_lembrar = dito_agora.completar_com(lembranca.perfil if herda_salario else None)
         perfil = (perfil_a_lembrar if herda_salario and (lembranca.pergunta_pendente or mesma_ocupacao)
                   else dito_agora)
