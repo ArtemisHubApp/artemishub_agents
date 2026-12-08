@@ -91,7 +91,7 @@ curl http://127.0.0.1:8011/health     # {"status":"ok","rag":true,"llm":true,"ra
 
 ### Imagens Docker e GHCR
 
-O [agents.Dockerfile](agents.Dockerfile) empacota a API dos agentes com as tabelas agregadas da RAIS (`data/agregados/`), o índice do RAG pré-construído e o cache do modelo MiniLM (usuário não-root `agentes`, sem acesso de escrita necessário em execução). No `push` para `main` (ou por `workflow_dispatch`), [.github/workflows/image.yml](.github/workflows/image.yml) publica `ghcr.io/artemishubapp/artemis-agents` e `ghcr.io/artemishubapp/artemis-leitor` (`linux/amd64`):
+O [agents.Dockerfile](agents.Dockerfile) empacota a API dos agentes com as tabelas agregadas da RAIS (`data/agregados/`), o índice do RAG pré-construído (revisão pinada em `uv.lock`) e o cache do modelo MiniLM, executando como usuário não-root `agentes` (código, `.venv` e cache somente leitura; escrita restrita a `/app/indice` para o SQLite do ChromaDB). No `push` para `main`, pelo workflow `Release` (com tags `X.Y.Z` e `X.Y`) ou por `workflow_dispatch`, [.github/workflows/image.yml](.github/workflows/image.yml) publica `ghcr.io/artemishubapp/artemis-agents` e `ghcr.io/artemishubapp/artemis-leitor` (`linux/amd64`); em `pull_request` sobre os arquivos de build, apenas valida as imagens sem publicar:
 
 ```bash
 docker build -f agents.Dockerfile -t artemis-agents .

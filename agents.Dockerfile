@@ -19,29 +19,33 @@ ENV ARTEMIS_RAG_INDEX_DIR=/app/indice \
 
 # Gera o índice do RAG (usando o sources.json da revisão pinada no uv.lock) e pré-carrega o modelo MiniLM.
 RUN set -eu; \
-    curl -fsSL "https://raw.githubusercontent.com/ArtemisHubApp/artemishub_rag/a4eb635f9c62b4749fff09ac2da6fa82d061a926/config/sources.json" -o /tmp/sources.json; \
+    rev=$(/app/.venv/bin/python -c 'import re, tomllib; lock = tomllib.loads(open("uv.lock", "rb").read().decode()); pkg = next(p for p in lock["package"] if p["name"] == "artemishub-rag"); sha = pkg["source"]["git"].rsplit("#", 1)[-1]; assert re.fullmatch(r"[0-9a-f]{40}", sha), pkg["source"]["git"]; print(sha)'); \
+    curl -fsSL "https://raw.githubusercontent.com/ArtemisHubApp/artemishub_rag/${rev}/config/sources.json" -o /tmp/sources.json; \
     set +e; \
     /app/.venv/bin/python -m artemis_rag.pipeline --sources /tmp/sources.json --allow-partial; \
     rc=$?; \
     set -e; \
     if [ "$rc" -ne 0 ] && [ "$rc" -ne 2 ]; then exit "$rc"; fi; \
     test -s /app/indice/active.json -o -s /app/indice/partial.json; \
+    if [ "$rc" -eq 0 ]; then \
+      echo "RAG_INDEX_STATUS=completo ($(/app/.venv/bin/python -c 'import json; d=json.load(open("/app/indice/active.json")); print(d.get("chunks"), "chunks")'))"; \
+    else \
+      echo "WARNING: RAG_INDEX_STATUS=parcial ($(/app/.venv/bin/python -c 'import json; d=json.load(open("/app/indice/partial.json")); print(d.get("chunks"), "chunks")'))"; \
+    fi; \
     rm -rf /tmp/sources.json /app/.venv/lib/python3.12/site-packages/reports /app/.venv/lib/python3.12/site-packages/data
 
 FROM python:3.12-slim
 
 WORKDIR /app
+RUN useradd --system --create-home --uid 10001 agentes
 
 COPY --from=builder /app/.venv /app/.venv
-COPY --from=builder /app/indice /app/indice
 COPY --from=builder /app/hf_cache /app/hf_cache
+COPY --from=builder --chown=agentes:agentes /app/indice /app/indice
 
 COPY src ./src
 COPY contratos ./contratos
 COPY data/agregados ./data/agregados
-
-RUN useradd --system --create-home --uid 10001 agentes \
-    && chown -R agentes:agentes /app
 
 USER agentes
 ENV PATH="/app/.venv/bin:$PATH" \
