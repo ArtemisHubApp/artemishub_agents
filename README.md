@@ -70,7 +70,7 @@ uv sync --dev
 cp .env.example .env                 # LLM (Gemini) e Langfuse; opcionais
 uv run pytest -q                     # testes, sem LLM, RAG nem Langfuse
 uv run python -m src.agentes.demo    # protótipo multiagente com a pergunta da demonstração
-uv run python -m src.agentes.chat    # conversa com os agentes pelo terminal (/passos, /esquecer, /ajuda, /sair)
+uv run python -m src.agentes.chat    # conversa com os agentes pelo terminal (/negociar, /passos, /esquecer, /ajuda, /sair)
 ```
 
 ### LLM de reserva (opcional)
@@ -131,7 +131,7 @@ uv run mlflow ui --backend-store-uri sqlite:///mlflow.db   # abre os experimento
 
 `treinar --amostra-treino 200000` faz um ensaio rápido. O modelo treinado vai para `models/faixa_salarial_<ano>/`, e o `estimar` lê de lá (`--ano`, padrão 2025); `--horas`, `--tempo-empresa`, `--setor`, `--porte` e `--mes` são opcionais. Sem `MLFLOW_TRACKING_URI` no `.env`, os experimentos ficam em `mlflow.db` e `mlruns/` locais; os três ficam fora do git. Detalhes e resultados: [docs/modelo_salarial.md](docs/modelo_salarial.md).
 
-O prompt da Análise mora só no Langfuse (`artemis/analise-resposta`, label `production`), nunca no repo. Por isso o LLM só é usado com as chaves do LLM e do Langfuse; sem elas, a Análise usa um rascunho padrão (sem LLM) e não há rastreio, e a demo roda mesmo assim. Detalhes, fluxo e o que aparece no Langfuse: [docs/multiagentes.md](docs/multiagentes.md).
+Os prompts da Análise (`artemis/analise-resposta`) e da simulação de negociação (`artemis/negociacao-recrutador` e `artemis/negociacao-feedback`, label `production`) moram só no Langfuse, nunca no repo. Por isso o LLM só é usado com as chaves do LLM e do Langfuse; sem elas, a Análise usa um rascunho padrão (sem LLM), a simulação `/negociar` informa indisponibilidade e não há rastreio, e a demo roda mesmo assim. Detalhes, fluxo e o que aparece no Langfuse: [docs/multiagentes.md](docs/multiagentes.md).
 
 O teste do leitor de currículo com OCR de verdade precisa do Tesseract com o português (`brew install tesseract tesseract-lang` ou `apt install tesseract-ocr tesseract-ocr-por`); sem ele, o teste é pulado.
 
