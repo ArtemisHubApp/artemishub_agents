@@ -63,7 +63,7 @@ _PALAVRAS_DA_PERGUNTA = {
     "iniciante", "junior", "pleno", "senior", "tem", "ter", "tenho", "anos", "ano",
     "deveria", "devia", "devo", "deve", "sera", "medio", "salarial", "normal", "pouco", "pessoa", "promovida",
     "promovido", "saber", "posso", "funciona", "estou", "jovem", "muito", "mal", "nova", "negra", "colega", "mais",
-    "mae", "vaga",
+    "mae", "vaga", "nao",
     # abreviações e escrita de chat
     "eh", "vc", "vcs", "pq", "tbm", "tb", "qto", "qnt", "ta",
 }

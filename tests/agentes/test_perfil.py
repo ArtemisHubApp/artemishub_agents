@@ -138,3 +138,9 @@ def test_faltando_para_faixa():
 def test_perfil_invalido_nao_existe(campos):
     with pytest.raises(ValueError):
         PerfilInformado(**campos)
+
+
+def test_nao_nao_vira_termo_de_ocupacao():  # #110
+    from src.agentes.domain.leitura import leitura_das_regras
+
+    assert leitura_das_regras("são 30 horas semanais, não 40").cargo is None
