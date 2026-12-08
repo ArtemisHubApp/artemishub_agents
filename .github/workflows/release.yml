@@ -41,5 +41,6 @@ jobs:
       packages: write
     uses: ./.github/workflows/image.yml
     with:
+      release: true
       versao: ${{ needs.release.outputs.versao }}
       alvo: ${{ needs.release.outputs.alvo }}

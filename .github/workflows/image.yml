@@ -3,6 +3,10 @@ name: Imagens Docker
 on:
   workflow_call:
     inputs:
+      release:
+        description: "Indica chamada encadeada pelo workflow Release."
+        type: boolean
+        default: false
       versao:
         description: "Tag SemVer da release (vX.Y.Z)."
         type: string
@@ -39,7 +43,7 @@ concurrency:
 
 jobs:
   images:
-    if: github.event_name != 'push' || !contains(github.event.head_commit.message, 'release:')
+    if: inputs.release || github.event_name != 'push' || !contains(github.event.head_commit.message, 'release:')
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
