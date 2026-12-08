@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import unicodedata
 from dataclasses import dataclass
 from typing import Literal
 
@@ -9,12 +10,19 @@ from src.agentes.domain.modelos import FaixaSalarial
 
 CenarioNegociacao = Literal["aumento_promocao", "nova_vaga"]
 PerfilRecrutador = Literal["colaborativo", "realista", "rigido"]
-StatusNegociacao = Literal["em_andamento", "acordo_fechado", "impasse", "encerrado_pela_usuaria"]
+StatusNegociacao = Literal[
+    "em_andamento",
+    "acordo_fechado",
+    "impasse",
+    "encerrado_pela_usuaria",
+    "limite_turnos",
+]
 PapelMensagem = Literal["recrutador", "usuaria"]
 
-STATUS_VALIDOS: frozenset[str] = frozenset(
+STATUS_LLM_VALIDOS: frozenset[str] = frozenset(
     {"em_andamento", "acordo_fechado", "impasse", "encerrado_pela_usuaria"}
 )
+STATUS_VALIDOS: frozenset[str] = STATUS_LLM_VALIDOS | {"limite_turnos"}
 
 MAX_TURNOS = 10
 PERFIL_PADRAO: PerfilRecrutador = "realista"
@@ -27,6 +35,16 @@ MSG_AVALIACAO_INDISPONIVEL = (
     "Não foi possível gerar a avaliação da IA no momento (serviço indisponível)."
 )
 COMANDOS_ENCERRAR = frozenset({"/encerrar", "/sair", "/fim"})
+UFS_VALIDAS: frozenset[str] = frozenset({
+    "AC", "AL", "AM", "AP", "BA", "CE", "DF", "ES", "GO", "MA", "MG", "MS", "MT",
+    "PA", "PB", "PE", "PI", "PR", "RJ", "RN", "RO", "RR", "RS", "SC", "SE", "SP", "TO",
+})
+
+
+def validar_uf(uf: str) -> str:
+    """Aceita apenas as 27 siglas oficiais de UF do Brasil; qualquer outra entrada vira `BR`."""
+    limpa = unicodedata.normalize("NFKC", str(uf or "")).strip().upper()
+    return limpa if len(limpa) == 2 and limpa.isascii() and limpa in UFS_VALIDAS else "BR"
 
 
 class SimuladorIndisponivel(RuntimeError):
@@ -70,6 +88,7 @@ class TurnoNegociador:
 
     resposta_recrutador: str
     status_negociacao: StatusNegociacao
+    valido: bool = True
 
 
 def referencia_de_faixa_salarial(faixa: FaixaSalarial | None, uf: str) -> ReferenciaSalarial | None:
@@ -109,7 +128,7 @@ def aplicar_trava_de_turnos(
     """Garante encerramento ao atingir `max_turnos` caso o modelo ainda mantenha a conversa aberta."""
     if turno.status_negociacao != "em_andamento" or turnos < max_turnos:
         return turno
-    return TurnoNegociador(resposta_recrutador=MSG_FECHAMENTO_LIMITE, status_negociacao="impasse")
+    return TurnoNegociador(resposta_recrutador=MSG_FECHAMENTO_LIMITE, status_negociacao="limite_turnos")
 
 
 def formatar_reais(valor: float) -> str:

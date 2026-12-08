@@ -40,6 +40,7 @@ class EstadoNegociacao(TypedDict, total=False):
     perfil: PerfilRecrutador
     historico: list[MensagemNegociacao]
     turnos: int
+    eventos: int
     max_turnos: int
     ultima_resposta_recrutador: str
     status_negociacao: StatusNegociacao
@@ -69,20 +70,26 @@ def construir_grafo_negociacao(
     def recrutar(estado: EstadoNegociacao, config: RunnableConfig) -> dict[str, Any]:
         contexto = _contexto_do_estado(estado)
         historico = list(estado.get("historico", []))
-        turno_atual = estado.get("turnos", 0) + 1
+        turnos_anteriores = estado.get("turnos", 0)
+        eventos_atual = estado.get("eventos", 0) + 1
         max_turnos = estado.get("max_turnos", MAX_TURNOS)
         with rastreio.etapa(
             "negociador-recrutador",
             "agent",
-            {"turno": turno_atual, "cenario": contexto.cenario, "perfil": contexto.perfil},
+            {"turno": turnos_anteriores + 1, "cenario": contexto.cenario, "perfil": contexto.perfil},
         ) as etapa:
             turno = negociador.responder(contexto, historico, config=config)
-            turno = aplicar_trava_de_turnos(turno, turnos=turno_atual, max_turnos=max_turnos)
-            etapa.registrar({"status": turno.status_negociacao, "turno": turno_atual})
-        historico.append(MensagemNegociacao(papel="recrutador", conteudo=turno.resposta_recrutador))
+            if turno.valido:
+                turno_atual = turnos_anteriores + 1
+                turno = aplicar_trava_de_turnos(turno, turnos=turno_atual, max_turnos=max_turnos)
+                historico.append(MensagemNegociacao(papel="recrutador", conteudo=turno.resposta_recrutador))
+            else:
+                turno_atual = turnos_anteriores
+            etapa.registrar({"status": turno.status_negociacao, "turno": turno_atual, "valido": turno.valido})
         return {
             "historico": historico,
             "turnos": turno_atual,
+            "eventos": eventos_atual,
             "ultima_resposta_recrutador": turno.resposta_recrutador,
             "status_negociacao": turno.status_negociacao,
         }
@@ -92,6 +99,7 @@ def construir_grafo_negociacao(
             interrupt({
                 "resposta_recrutador": estado.get("ultima_resposta_recrutador", ""),
                 "turno": estado.get("turnos", 0),
+                "evento": estado.get("eventos", 0),
             })
         )
         if eh_comando_encerrar(fala):

@@ -12,7 +12,7 @@ import logging
 import os
 import re
 import unicodedata
-from typing import Any
+from typing import Any, Literal
 
 from langchain_core.runnables.config import patch_config
 from pydantic import BaseModel, Field
@@ -21,13 +21,14 @@ from src.agentes.adapters.llm import FontePrompt, PromptLangfuse, prompt_templat
 from src.agentes.domain.negociacao import (
     MSG_AVALIACAO_INDISPONIVEL,
     MSG_TURNO_NEUTRO,
-    STATUS_VALIDOS,
+    STATUS_LLM_VALIDOS,
     ContextoNegociacao,
     MensagemNegociacao,
     SimuladorIndisponivel,
     StatusNegociacao,
     TurnoNegociador,
     formatar_reais,
+    validar_uf,
 )
 
 NOME_PROMPT_NEGOCIADOR = "artemis/negociacao-recrutador"
@@ -41,11 +42,6 @@ MAX_CHARS_RESPOSTA = 2000
 MAX_FALAS_HISTORICO = 20
 MAX_CHARS_HISTORICO = 6000
 
-UFS_VALIDAS: frozenset[str] = frozenset({
-    "AC", "AL", "AM", "AP", "BA", "CE", "DF", "ES", "GO", "MA", "MG", "MS", "MT",
-    "PA", "PB", "PE", "PI", "PR", "RJ", "RN", "RO", "RR", "RS", "SC", "SE", "SP", "TO",
-})
-
 _RE_ROTULO_INICIO = re.compile(r"^(Recrutador|Usu[áa]ria|User|Human|System|Assistant)\s*:", re.IGNORECASE)
 _RE_FALA_USUARIA = re.compile(r"^\s*(Usu[áa]ria|User|Human)\s*:", re.IGNORECASE)
 
@@ -56,15 +52,9 @@ class SaidaEstruturadaNegociador(BaseModel):
     """Esquema de saída estruturada exigido do modelo a cada turno do recrutador."""
 
     resposta_recrutador: str = Field(description="Fala do recrutador exibida para a usuária.")
-    status_negociacao: StatusNegociacao = Field(
+    status_negociacao: Literal["em_andamento", "acordo_fechado", "impasse", "encerrado_pela_usuaria"] = Field(
         description="Estado atual: em_andamento, acordo_fechado, impasse ou encerrado_pela_usuaria."
     )
-
-
-def validar_uf(uf: str) -> str:
-    """Aceita apenas as 27 siglas oficiais de UF do Brasil; qualquer outra entrada vira `BR`."""
-    limpa = unicodedata.normalize("NFKC", str(uf or "")).strip().upper()
-    return limpa if len(limpa) == 2 and limpa.isascii() and limpa in UFS_VALIDAS else "BR"
 
 
 def higienizar_texto(texto: str, limite: int, trocar_rotulos: bool = False) -> str:
@@ -132,6 +122,10 @@ def _limpar_resposta_recrutador(texto: str) -> str:
     return limpa[:MAX_CHARS_RESPOSTA].strip()
 
 
+def _turno_neutro() -> TurnoNegociador:
+    return TurnoNegociador(resposta_recrutador=MSG_TURNO_NEUTRO, status_negociacao="em_andamento", valido=False)
+
+
 class NegociadorGemini:
     """Conduz cada turno da negociação com Structured Output e prompt do Langfuse."""
 
@@ -157,17 +151,17 @@ class NegociadorGemini:
             saida = cadeia.invoke(_variaveis_comuns(contexto, historico), config=patch_config(config))
         except Exception as erro:
             log.warning("Falha ao gerar turno do negociador (%s).", type(erro).__name__)
-            return TurnoNegociador(resposta_recrutador=MSG_TURNO_NEUTRO, status_negociacao="em_andamento")
+            return _turno_neutro()
 
         if saida is None:
-            return TurnoNegociador(resposta_recrutador=MSG_TURNO_NEUTRO, status_negociacao="em_andamento")
+            return _turno_neutro()
         texto_bruto = getattr(saida, "resposta_recrutador", None)
         status = getattr(saida, "status_negociacao", None)
-        if not isinstance(texto_bruto, str) or status not in STATUS_VALIDOS:
-            return TurnoNegociador(resposta_recrutador=MSG_TURNO_NEUTRO, status_negociacao="em_andamento")
+        if not isinstance(texto_bruto, str) or status not in STATUS_LLM_VALIDOS:
+            return _turno_neutro()
         texto_limpo = _limpar_resposta_recrutador(texto_bruto)
         if not texto_limpo:
-            return TurnoNegociador(resposta_recrutador=MSG_TURNO_NEUTRO, status_negociacao="em_andamento")
+            return _turno_neutro()
         return TurnoNegociador(resposta_recrutador=texto_limpo, status_negociacao=status)
 
 

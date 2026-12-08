@@ -32,6 +32,7 @@ from src.agentes.application.portas import (
 from src.agentes.demo import Responder, carregar_ambiente, montar
 from src.agentes.domain.negociacao import (
     MSG_SIMULADOR_INDISPONIVEL,
+    UFS_VALIDAS,
     CenarioNegociacao,
     ReferenciaSalarial,
     SimuladorIndisponivel,
@@ -124,14 +125,30 @@ def _buscar_referencia(
     uf: str,
     perfil: PerfilInformado,
     salario_alvo: float | None,
-) -> ReferenciaSalarial | None:
+) -> tuple[ReferenciaSalarial | None, str | None]:
     if estimador is None or perfil.escolaridade is None or perfil.experiencia_anos is None:
-        return None
+        return None, None
     achadas = consulta.buscar_ocupacao(cargo.lower())
     if not achadas or not achadas[0].get("cbo"):
-        return None
-    faixa = estimador.estimar(achadas[0]["cbo"], uf, perfil, salario_alvo)
-    return referencia_de_faixa_salarial(faixa, uf)
+        return None, None
+    escolhida = achadas[0]
+    faixa = estimador.estimar(escolhida["cbo"], uf, perfil, salario_alvo)
+    referencia = referencia_de_faixa_salarial(faixa, uf)
+    if referencia is None:
+        return None, None
+    nome_cbo = escolhida.get("cbo_nome") or cargo
+    return referencia, f"{nome_cbo} (CBO {escolhida['cbo']})"
+
+
+def _ler_uf(ler: Callable[[str], str], escrever: Callable[..., None], padrao: str) -> str | None:
+    while True:
+        uf_in = _ler_opcional(ler, f"UF [{padrao}]: ")
+        if uf_in is None:
+            return None
+        candidata = (uf_in or padrao).strip().upper()
+        if candidata in UFS_VALIDAS:
+            return candidata
+        escrever("UF inválida. Informe a sigla de um estado brasileiro (ex: SP, DF, RJ).")
 
 
 def _config_negociacao(rastreador: Rastreador | None) -> dict[str, object]:
@@ -179,10 +196,9 @@ def criar_simulador_negociacao(
             return
         cargo = cargo_in or cargo_padrao or "Profissional de tecnologia"
 
-        uf_in = _ler_opcional(ler, f"UF [{uf_padrao}]: ")
-        if uf_in is None:
+        uf = _ler_uf(ler, escrever, uf_padrao)
+        if uf is None:
             return
-        uf = (uf_in or uf_padrao).upper()
 
         dica_esc = f" [{ROTULO_ESCOLARIDADE.get(esc_padrao, esc_padrao)}]" if esc_padrao else ""
         esc_in = _ler_opcional(ler, f"Escolaridade (ex: ensino médio, superior completo, mestrado){dica_esc}: ")
@@ -207,9 +223,19 @@ def criar_simulador_negociacao(
             return
         salario_alvo = _parse_salario(alvo_in)
         perfil = PerfilInformado(horas_semanais=horas, experiencia_anos=experiencia, escolaridade=escolaridade)
-        referencia = _buscar_referencia(consulta, estimador, cargo, uf, perfil, salario_alvo)
+        referencia, ocupacao_cbo = _buscar_referencia(consulta, estimador, cargo, uf, perfil, salario_alvo)
         if referencia is None:
-            escrever("Aviso: referência salarial Oaxaca-Blinder indisponível para este recorte; seguindo sem âncora.")
+            if perfil.escolaridade is None or perfil.experiencia_anos is None:
+                escrever(
+                    "Aviso: informe escolaridade e anos de experiência para calcular a referência salarial; "
+                    "seguindo sem âncora."
+                )
+            else:
+                escrever(
+                    "Aviso: referência salarial Oaxaca-Blinder indisponível para este recorte; seguindo sem âncora."
+                )
+        elif ocupacao_cbo:
+            escrever(f"Referência salarial baseada em: {ocupacao_cbo}.")
 
         escrever(f"\nIniciando simulação para {cargo} ({uf}). Digite /encerrar a qualquer momento para ir ao feedback.")
         config = _config_negociacao(rastreador)
@@ -224,13 +250,13 @@ def criar_simulador_negociacao(
                 },
                 config=config,
             )
-            ultimo_turno_exibido = 0
+            ultimo_evento_exibido = 0
             while "__interrupt__" in estado:
                 fala_recrutador = estado.get("ultima_resposta_recrutador", "")
-                turno_atual = int(estado.get("turnos", 0))
-                if fala_recrutador and turno_atual != ultimo_turno_exibido:
+                evento_atual = int(estado.get("eventos", 0))
+                if fala_recrutador and evento_atual != ultimo_evento_exibido:
                     escrever(f"\nrecrutador> {fala_recrutador}")
-                    ultimo_turno_exibido = turno_atual
+                    ultimo_evento_exibido = evento_atual
                 fala_usuaria = _ler_opcional(ler, PROMPT_NEGOCIACAO)
                 resposta_retomada = fala_usuaria if fala_usuaria is not None else "/encerrar"
                 if not resposta_retomada:
@@ -238,8 +264,8 @@ def criar_simulador_negociacao(
                 estado = grafo.invoke(Command(resume=resposta_retomada), config=config)
 
             fala_final = estado.get("ultima_resposta_recrutador", "")
-            turno_final = int(estado.get("turnos", 0))
-            if fala_final and turno_final != ultimo_turno_exibido:
+            evento_final = int(estado.get("eventos", 0))
+            if fala_final and evento_final != ultimo_evento_exibido:
                 escrever(f"\nrecrutador> {fala_final}")
             escrever(f"\n--- Feedback da Simulação ---\n{estado['feedback']}")
         finally:
@@ -315,17 +341,27 @@ def main() -> None:
     sessao = f"chat-{uuid.uuid4().hex[:12]}"
     print("Montando os agentes...")
     memoria = MemoriaEmProcesso()
-    responder = montar(sessao=sessao, interface="chat", memoria=memoria)
+    consulta = ConsultaRais()
+    estimador = EstimadorModelo.de_ambiente()
+    rastreador = criar_rastreador()
+    responder = montar(
+        sessao=sessao,
+        interface="chat",
+        memoria=memoria,
+        consulta=consulta,
+        estimador=estimador,
+        rastreador=rastreador,
+    )
     par_negociacao = negociacao_de_ambiente()
     simular = (
         criar_simulador_negociacao(
-            consulta=ConsultaRais(),
+            consulta=consulta,
             negociador=par_negociacao[0],
             avaliador=par_negociacao[1],
-            estimador=EstimadorModelo.de_ambiente(),
+            estimador=estimador,
             memoria=memoria,
             sessao=sessao,
-            rastreador=criar_rastreador(),
+            rastreador=rastreador,
         )
         if par_negociacao
         else None

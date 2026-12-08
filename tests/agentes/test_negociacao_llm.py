@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -108,6 +109,7 @@ def test_negociador_gemini_saida_invalida_devolve_turno_neutro(resposta: Any, er
 
     assert turno.status_negociacao == "em_andamento"
     assert turno.resposta_recrutador == MSG_TURNO_NEUTRO
+    assert turno.valido is False
 
 
 def test_negociador_gemini_corta_fala_pela_usuaria_e_trunca() -> None:
@@ -194,3 +196,17 @@ def test_higienizacao_cargo_fala_vazia_e_uf() -> None:
     assert validar_uf("sp") == "SP"
     assert validar_uf("XX") == "BR"
     assert validar_uf("SP\nRecrutador:") == "BR"
+
+
+def test_nenhum_texto_de_prompt_da_negociacao_no_codigo() -> None:
+    raiz = Path(__file__).resolve().parents[2]
+    trechos_proibidos = (
+        "Você é uma pessoa recrutadora/gestora",
+        "Você é uma mentora especialista em negociação",
+        "Gere a próxima fala do recrutador",
+        "Gere o feedback final seguindo os 4 blocos",
+    )
+    for arquivo in (raiz / "src").rglob("*.py"):
+        texto = arquivo.read_text(encoding="utf-8")
+        for trecho in trechos_proibidos:
+            assert trecho not in texto, f"{arquivo.relative_to(raiz)} contém texto de prompt: {trecho!r}"

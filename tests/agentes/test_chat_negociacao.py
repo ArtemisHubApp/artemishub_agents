@@ -121,6 +121,7 @@ def test_comando_negociar_usa_estimador_oaxaca_blinder_e_exibe_feedback() -> Non
         fonte="RAIS Vínculos 2025, MTE/PDET (Oaxaca-Blinder, ref. 2026-09)",
         uf="SP",
     )
+    assert "Referência salarial baseada em: Analista de desenvolvimento de sistemas (CBO 212405)." in terminal.texto
     assert "recrutador>" in terminal.texto
     assert "Resultado da Negociação vs. Referência de Mercado" in terminal.texto
     assert DESPEDIDA in terminal.texto
@@ -264,3 +265,35 @@ def test_negociar_exibe_fala_repetida_em_turnos_diferentes() -> None:
               negociar=simular)
 
     assert terminal.texto.count("recrutador> Pode repetir sua última fala?") == 2
+
+
+def test_negociar_avisa_quando_falta_escolaridade_ou_experiencia() -> None:
+    simular = criar_simulador_negociacao(
+        consulta=ConsultaFake(),
+        negociador=_NegociadorChatFalso(),
+        avaliador=_AvaliadorChatFalso(),
+        estimador=_EstimadorChatFalso(),
+    )
+    terminal = Terminal("/negociar", "2", "Analista de sistemas", "SP", "", "", "", "", "/encerrar", "/sair")
+
+    conversar(lambda _: ({"resposta_final": "ok", "passos": []}, None), terminal.ler, terminal.escrever,
+              negociar=simular)
+
+    assert "informe escolaridade e anos de experiência" in terminal.texto
+
+
+def test_negociar_valida_uf_no_setup() -> None:
+    negociador = _NegociadorChatFalso()
+    simular = criar_simulador_negociacao(
+        consulta=ConsultaFake(),
+        negociador=negociador,
+        avaliador=_AvaliadorChatFalso(),
+    )
+    terminal = Terminal("/negociar", "2", "Analista de sistemas", "XX", "rj", "", "", "", "", "/encerrar", "/sair")
+
+    conversar(lambda _: ({"resposta_final": "ok", "passos": []}, None), terminal.ler, terminal.escrever,
+              negociar=simular)
+
+    assert "UF inválida" in terminal.texto
+    assert negociador.ultimo_contexto is not None
+    assert negociador.ultimo_contexto.uf == "RJ"

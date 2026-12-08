@@ -71,7 +71,7 @@ def test_trava_de_turnos_mantem_quando_abaixo_do_limite() -> None:
 def test_trava_de_turnos_forca_fechamento_no_limite() -> None:
     turno = TurnoNegociador(resposta_recrutador="Vamos conversar mais.", status_negociacao="em_andamento")
     resultado = aplicar_trava_de_turnos(turno, turnos=MAX_TURNOS, max_turnos=MAX_TURNOS)
-    assert resultado.status_negociacao == "impasse"
+    assert resultado.status_negociacao == "limite_turnos"
     assert "diretoria" in resultado.resposta_recrutador.lower()
 
 
@@ -82,5 +82,7 @@ def test_trava_de_turnos_preserva_acordo_no_ultimo_turno() -> None:
 
 
 def test_status_validos_e_excecao_indisponivel() -> None:
-    assert STATUS_VALIDOS == frozenset({"em_andamento", "acordo_fechado", "impasse", "encerrado_pela_usuaria"})
+    assert STATUS_VALIDOS == frozenset(
+        {"em_andamento", "acordo_fechado", "impasse", "encerrado_pela_usuaria", "limite_turnos"}
+    )
     assert issubclass(SimuladorIndisponivel, RuntimeError)
