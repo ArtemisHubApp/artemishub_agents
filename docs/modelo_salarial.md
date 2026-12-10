@@ -113,7 +113,7 @@ Os quatro primeiros são conjuntos de árvores, que captam sozinhos as interaç�
 | masculino × preta | 27.028 | R$ 2.047,89 | 34,8% | 80,3% |
 
 - **O erro caiu mais para quem o baseline mais errava:** mulheres pretas de 72,2% para 35,8% e pardas de 70,7% para 34,4% (no baseline, homens ficavam entre 52% e 59%). Com sexo e raça no treino, o modelo deixa de superestimar o salário delas.
-- **Diferença de MAPE entre grupos (insumo da #5):** 8,7 p.p. entre o pior (mulheres indígenas, 42,7%) e o melhor (mulheres de raça não identificada, 34,0%), contra cerca de 20 p.p. no baseline. Sem as mulheres indígenas, que têm só 170 vínculos no teste, a diferença é de 3,6 p.p., dentro da meta de 5 p.p.
+- **Diferença de MAPE entre grupos (insumo da #5):** 8,7 p.p. entre o pior (mulheres indígenas, 42,7%) e o melhor (mulheres de raça não identificada, 34,0%), contra cerca de 20 p.p. no baseline. A diferença vem das pessoas indígenas, e não só das mulheres: os homens indígenas (n = 886) também ficam em 41,2%. Sem as mulheres indígenas, a diferença é de 7,2 p.p. (homens indígenas contra mulheres de raça não identificada); só sem os dois grupos indígenas ela cai para 3,6 p.p., dentro da meta de 5 p.p. Ou seja, a meta é cumprida para os outros grupos, mas não para pessoas indígenas; isso fica registrado como limitação.
 - **Cobertura nos grupos pequenos:** nos grupos grandes, a faixa de 80% acerta entre 79,8% e 80,3%. Nos pequenos fica abaixo (mulheres indígenas 75,3%, homens indígenas 77,8%), porque com menos de 500 vínculos na calibração eles usam a margem do sexo. É o caso que a [#56](https://github.com/ArtemisHubApp/artemishub_agents/issues/56) (BatchGCP) vai tratar.
 
 ## A faixa para a usuária: `estimar_faixa` (#53)
