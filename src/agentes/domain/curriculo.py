@@ -96,7 +96,13 @@ def interpretar_saida(saida: str, curriculo: str) -> Analise | None:
             continue
         nome = _limpo(proposta.get("nome"), MAX_NOME)
         evidencia = _limpo(proposta.get("evidencia"), MAX_EVIDENCIA)
-        if nome and len(_chave(evidencia)) >= 3 and _chave(evidencia) in original and not _NAO_CONFERIVEL.search(nome):
+        if (
+            nome
+            and len(_chave(evidencia)) >= 3
+            and _chave(evidencia) in original
+            and not _NAO_CONFERIVEL.search(nome)
+            and not _NAO_CONFERIVEL.search(evidencia)
+        ):
             competencias.append(Competencia(nome, evidencia, proposta.get("tipo") != "escrito"))
     return Analise(tuple(competencias[:MAX_COMPETENCIAS]), _itens(dados.get("pontos_fortes")),
                    _itens(dados.get("lacunas")), _itens(dados.get("sugestoes")))

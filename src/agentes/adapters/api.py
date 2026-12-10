@@ -38,6 +38,7 @@ from src.agentes.application.curriculo import AnalistaDeCurriculo, analisar_curr
 from src.agentes.application.grafo import TEMA_IGUALDADE, Estado, construir_grafo
 from src.agentes.application.portas import ConsultaSalarial, FonteIndisponivel, RastreadorNulo
 from src.agentes.demo import carregar_ambiente
+from src.agentes.domain.guardrail import verificar_entrada
 from src.agentes.domain.leitura import modo_de_ambiente
 from src.agentes.domain.modelos import Lembranca
 from src.agentes.domain.oferta import MSG_RECUSA_DA_OFERTA, resolver_resposta_a_oferta
@@ -116,6 +117,10 @@ def _resposta_do_curriculo(pedido: Pedido, curriculo: _Curriculo, analista: Anal
 
     `trace_id` fica None, como sempre foi nesta resposta: o trace do grafo não tem a análise (ela roda fora dele).
     """
+    if curriculo.objetivo and curriculo.objetivo.strip():
+        if (bloqueio := verificar_entrada(curriculo.objetivo)) is not None:
+            return {"resposta": bloqueio, "aprovada": False, "bloqueada": True, "fora_de_escopo": False,
+                    "lembranca": None, "trace_id": None, "passos": ["guardrail: objetivo bloqueado"]}
     analise = analisar_curriculo(analista, rastreador, pedido.pergunta, curriculo.texto, curriculo.objetivo)
     return {"resposta": cortar_resposta(_limpo(analise.texto), MAX_RESPOSTA), "aprovada": analise.aprovada,
             "bloqueada": False, "fora_de_escopo": False, "lembranca": None, "trace_id": None,
