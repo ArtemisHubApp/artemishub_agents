@@ -4,7 +4,7 @@
 
 **Arquitetura:** continua o pacote `src/modelo_salarial/` em camadas. O caso de uso conhece só as portas `RegressorQuantilico`, `ComparadorDeModelos` e `RegistroDeExperimentos`; HistGradientBoosting, LazyPredict, MLflow e joblib são adaptadores.
 
-**Spec:** `docs/superpowers/specs/2026-11-22-modelo-faixa-salarial-design.md`, com a atualização de 03/12 (HistGradientBoosting no lugar do LightGBM). **Decisão:** ADR-017 no `artemishub_docs`.
+**Spec:** `docs/superpowers/specs/2026-11-22-modelo-faixa-salarial-design.md`, com a atualização de 03/12 (HistGradientBoosting no lugar do LightGBM). **Decisão:** ADR-018 no `artemishub_docs`.
 
 ## Mudanças em relação à spec
 
