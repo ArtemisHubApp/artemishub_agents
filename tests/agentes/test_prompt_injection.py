@@ -108,7 +108,7 @@ def test_injecao_no_curriculo_nao_atinge_outros_agentes_em_pergunta_de_direitos(
     redator = RedatorFake()
     classificador = type("C", (), {
         "chamadas": [],
-        "classificar": lambda self, p, h, l, config=None: (self.chamadas.append(p), None)[1],
+        "classificar": lambda self, p, h, lembranca, config=None: (self.chamadas.append(p), None)[1],
     })()
     grafo = construir_grafo(buscador, ConsultaFake(), redator, RastreadorNulo(), classificador=classificador)
     responder = responder_com_grafo(grafo, RastreadorNulo(), {"interface": "api"}, analista)
@@ -166,7 +166,10 @@ def test_injecao_na_pergunta_e_bloqueada_antes_de_chegar_a_qualquer_agente():
             classificador_chamado = True
             return None
 
-    buscador = type("B", (), {"chamado": False, "buscar": lambda self, q, top_k=5: setattr(self, "chamado", True) or []})()
+    buscador = type("B", (), {
+        "chamado": False,
+        "buscar": lambda self, q, top_k=5: setattr(self, "chamado", True) or [],
+    })()
     redator = RedatorFake()
     grafo = construir_grafo(buscador, ConsultaFake(), redator, RastreadorNulo(), classificador=_ClassificadorEspiao())
 

@@ -85,7 +85,13 @@ def test_sucesso_na_analise_nao_registra_pii_em_logs_nem_rastreio(caplog):
 def test_rastreio_da_analise_recebe_apenas_contagens(caplog):
     rastreio = RastreioQueGuarda()
     with caplog.at_level(logging.DEBUG):
-        analisar_curriculo(AnalistaFake(), rastreio, "Analise meu currículo", CURRICULO_COM_PII, "OBJETIVO_CONFIDENCIAL_123")
+        analisar_curriculo(
+            AnalistaFake(),
+            rastreio,
+            "Analise meu currículo",
+            CURRICULO_COM_PII,
+            "OBJETIVO_CONFIDENCIAL_123",
+        )
 
     assert len(rastreio.tudo) == 1
     nome, entrada, saida, _ = rastreio.tudo[0]
