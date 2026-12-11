@@ -40,6 +40,9 @@ jobs:
       contents: read
       packages: write
     uses: ./.github/workflows/image.yml
+    secrets:
+      AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
     with:
       release: true
       versao: ${{ needs.release.outputs.versao }}
