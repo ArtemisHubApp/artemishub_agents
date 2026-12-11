@@ -1,6 +1,6 @@
 # Modelo de faixa salarial
 
-Issue [#4](https://github.com/ArtemisHubApp/artemishub_agents/issues/4), em três partes: [#51](https://github.com/ArtemisHubApp/artemishub_agents/issues/51) (preparo, baseline e MLflow), [#52](https://github.com/ArtemisHubApp/artemishub_agents/issues/52) (modelo quantílico, conformal e go/no-go) e #53 (`estimar_faixa`). Desenho completo na [spec](superpowers/specs/2026-11-22-modelo-faixa-salarial-design.md) e decisão no [ADR-017](https://github.com/ArtemisHubApp/artemishub_docs/blob/staging/docs/adr/017-modelo-salarial.md).
+Issue [#4](https://github.com/ArtemisHubApp/artemishub_agents/issues/4), em três partes: [#51](https://github.com/ArtemisHubApp/artemishub_agents/issues/51) (preparo, baseline e MLflow), [#52](https://github.com/ArtemisHubApp/artemishub_agents/issues/52) (modelo quantílico, conformal e go/no-go) e #53 (`estimar_faixa`). Desenho completo na [spec](superpowers/specs/2026-11-22-modelo-faixa-salarial-design.md) e decisão no [ADR-018](https://github.com/ArtemisHubApp/artemishub_docs/blob/staging/docs/adr/018-modelo-salarial.md).
 
 ## Para que serve
 
@@ -75,7 +75,7 @@ Os quatro primeiros são conjuntos de árvores, que captam sozinhos as interaç�
 
 ## Modelo quantílico e calibração (#52)
 
-- **Modelo:** um `HistGradientBoostingRegressor` do scikit-learn com perda quantílica para cada quantil (P10, P25, P50, P75 e P90), no log do salário por hora, com parada antecipada (10% do treino separados internamente). Variáveis: CBO, UF, divisão da CNAE, sexo e raça (categóricas), escolaridade, experiência potencial, tempo de emprego e porte do estabelecimento (numéricas). Hiperparâmetros na seção `[modelo]` de `config/modelo_salarial.toml`. Substitui o LightGBM da spec, que no macOS precisa do `libomp` (ver ADR-017).
+- **Modelo:** um `HistGradientBoostingRegressor` do scikit-learn com perda quantílica para cada quantil (P10, P25, P50, P75 e P90), no log do salário por hora, com parada antecipada (10% do treino separados internamente). Variáveis: CBO, UF, divisão da CNAE, sexo e raça (categóricas), escolaridade, experiência potencial, tempo de emprego e porte do estabelecimento (numéricas). Hiperparâmetros na seção `[modelo]` de `config/modelo_salarial.toml`. Substitui o LightGBM da spec, que no macOS precisa do `libomp` (ver ADR-018).
 - **CBO com 271 categorias:** o HistGradientBoosting aceita até 255. As 254 mais frequentes no treino ficam e as demais viram `outras`.
 - **Quantis sem cruzar:** cada linha é ordenada (rearranjo de Chernozhukov, Fernández-Val e Galichon, 2010).
 - **Calibração conformal (CQR) por sexo × raça:** no conjunto de calibração (10%), a margem de cada faixa é o quantil dos escores `max(baixo − y, y − alto)`, corrigido para amostra finita. Grupo com menos de 500 vínculos na calibração usa a margem do sexo, e sexo pequeno usa a geral. As margens ficam no MLflow (`margens_conformal.json`).
@@ -113,7 +113,7 @@ Os quatro primeiros são conjuntos de árvores, que captam sozinhos as interaç�
 | masculino × preta | 27.028 | R$ 2.047,89 | 34,8% | 80,3% |
 
 - **O erro caiu mais para quem o baseline mais errava:** mulheres pretas de 72,2% para 35,8% e pardas de 70,7% para 34,4% (no baseline, homens ficavam entre 52% e 59%). Com sexo e raça no treino, o modelo deixa de superestimar o salário delas.
-- **Diferença de MAPE entre grupos (insumo da #5):** 8,7 p.p. entre o pior (mulheres indígenas, 42,7%) e o melhor (mulheres de raça não identificada, 34,0%), contra cerca de 20 p.p. no baseline. Sem as mulheres indígenas, que têm só 170 vínculos no teste, a diferença é de 3,6 p.p., dentro da meta de 5 p.p.
+- **Diferença de MAPE entre grupos (insumo da #5):** 8,7 p.p. entre o pior (mulheres indígenas, 42,7%) e o melhor (mulheres de raça não identificada, 34,0%), contra cerca de 20 p.p. no baseline. A diferença vem das pessoas indígenas, e não só das mulheres: os homens indígenas (n = 886) também ficam em 41,2%. Sem as mulheres indígenas, a diferença é de 7,2 p.p. (homens indígenas contra mulheres de raça não identificada); só sem os dois grupos indígenas ela cai para 3,6 p.p., dentro da meta de 5 p.p. Ou seja, a meta é cumprida para os outros grupos, mas não para pessoas indígenas; isso fica registrado como limitação.
 - **Cobertura nos grupos pequenos:** nos grupos grandes, a faixa de 80% acerta entre 79,8% e 80,3%. Nos pequenos fica abaixo (mulheres indígenas 75,3%, homens indígenas 77,8%), porque com menos de 500 vínculos na calibração eles usam a margem do sexo. É o caso que a [#56](https://github.com/ArtemisHubApp/artemishub_agents/issues/56) (BatchGCP) vai tratar.
 
 ## A faixa para a usuária: `estimar_faixa` (#53)

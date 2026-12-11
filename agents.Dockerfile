@@ -46,6 +46,8 @@ COPY --from=builder --chown=agentes:agentes /app/indice /app/indice
 COPY src ./src
 COPY contratos ./contratos
 COPY data/agregados ./data/agregados
+COPY config/ipca_numero_indice.csv ./config/ipca_numero_indice.csv
+COPY models/faixa_salarial_2025 ./models/faixa_salarial_2025
 
 USER agentes
 ENV PATH="/app/.venv/bin:$PATH" \
