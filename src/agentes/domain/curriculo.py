@@ -30,8 +30,10 @@ _SOBRE_O_PERFIL = re.compile(
 # O que falta, o que melhorar, o que eu preciso: com isso, falar do perfil é pedir a análise mesmo citando salário.
 _LACUNA_OU_MELHORIA = re.compile(
     r"\b(falta|faltam|faltando|melhor(?:ar|ia|ias|es)|preciso\s+(?:desenvolver|melhorar|aprender))\b", re.IGNORECASE)
+# Link ou marcação de link: bloqueado também em evidências literais contra injeção/phishing.
+_LINK = re.compile(r"https?://|www\.|\]\(", re.IGNORECASE)
 # Link, marcação de link, valor ou percentual em texto livre: não vieram de dado conferido.
-_NAO_CONFERIVEL = re.compile(r"https?://|www\.|\]\(|R\$|\d\s?%|\breais\b", re.IGNORECASE)
+_NAO_CONFERIVEL = re.compile(rf"{_LINK.pattern}|R\$|\d\s?%|\breais\b", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -96,7 +98,13 @@ def interpretar_saida(saida: str, curriculo: str) -> Analise | None:
             continue
         nome = _limpo(proposta.get("nome"), MAX_NOME)
         evidencia = _limpo(proposta.get("evidencia"), MAX_EVIDENCIA)
-        if nome and len(_chave(evidencia)) >= 3 and _chave(evidencia) in original and not _NAO_CONFERIVEL.search(nome):
+        if (
+            nome
+            and len(_chave(evidencia)) >= 3
+            and _chave(evidencia) in original
+            and not _NAO_CONFERIVEL.search(nome)
+            and not _LINK.search(evidencia)
+        ):
             competencias.append(Competencia(nome, evidencia, proposta.get("tipo") != "escrito"))
     return Analise(tuple(competencias[:MAX_COMPETENCIAS]), _itens(dados.get("pontos_fortes")),
                    _itens(dados.get("lacunas")), _itens(dados.get("sugestoes")))
